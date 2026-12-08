@@ -7,6 +7,7 @@ use App\Models\PayrollLine;
 use App\Models\PayrollRun;
 use App\Support\ForemanTeams;
 use App\Support\PayrollCalculator;
+use App\Support\PressMath;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -98,6 +99,8 @@ class PayrollRunController extends Controller
             'lines.*.other_deduction' => ['sometimes', 'integer', 'min:0'],
             // Days the manager marks absent for the month's late time.
             'lines.*.late_absent_days' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:31'],
+            // Overtime hours typed by the manager; left empty, the hours from attendance count.
+            'lines.*.overtime_hours' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:744'],
             'lines.*.note' => ['nullable', 'string', 'max:255'],
             'lines.*.taken_from_foreman' => ['nullable', 'integer', 'min:0'],
         ]);
@@ -133,7 +136,14 @@ class PayrollRunController extends Controller
 
                 continue;
             }
-            $line->fill(collect($row)->except('taken_from_foreman')->all() + ['taken_from_foreman' => $taken[$line->employee_id] ?? 0]);
+            $line->fill(collect($row)->except(['taken_from_foreman', 'overtime_hours'])->all() + ['taken_from_foreman' => $taken[$line->employee_id] ?? 0]);
+            if (array_key_exists('overtime_hours', $row)) {
+                $counted = (float) ($line->counted_overtime_hours ?? $line->overtime_hours);
+                $hours = $row['overtime_hours'] === null || $row['overtime_hours'] === '' ? $counted : round((float) $row['overtime_hours'], 2);
+                $line->overtime_hours = $hours;
+                $line->overtime_overridden = abs($hours - $counted) >= 0.01;
+                $line->overtime_amount = PressMath::roundToTen($line->overtimeRate($payrollRun->rules ?? []) * $hours);
+            }
             if (array_key_exists('late_absent_days', $row)) {
                 $line->late_absent_days = (float) ($row['late_absent_days'] ?? 0);
             }
@@ -152,7 +162,7 @@ class PayrollRunController extends Controller
             return response()->json([
                 'message' => $errors ? reset($errors) : __('Saved'),
                 'errors' => $errors,
-                'lines' => $payrollRun->lines()->get()->mapWithKeys(fn ($l) => [$l->id => ['net' => (int) $l->net_pay, 'give' => (int) $l->net_pay - (int) $l->taken_from_foreman]]),
+                'lines' => $payrollRun->lines()->get()->mapWithKeys(fn ($l) => [$l->id => ['net' => (int) $l->net_pay, 'give' => (int) $l->net_pay - (int) $l->taken_from_foreman, 'overtime' => (int) $l->overtime_amount]]),
             ], $errors ? 422 : 200);
         }
         $redirect = redirect()->route('payroll.show', $payrollRun);

@@ -39,10 +39,15 @@ class LateAbsentDaysTest extends TestCase
         $netBefore = (int) $line->net_pay;
 
         $this->actingAs($owner)->get(route('payroll.show', $run))->assertOk()
-            ->assertSee('2h 00m')->assertSee('1 missed punch')->assertSee('name="lines['.$line->id.'][late_absent_days]"', false);
+            ->assertSee('2h 00m')->assertSee('1 missed punch')->assertSee(route('payroll.short-shift', $run).'#line-'.$line->id, false);
 
-        $this->actingAs($owner)->put(route('payroll.lines.update', $run), ['lines' => [$line->id => ['loan_deducted' => 0, 'late_absent_days' => 1.5]]])
-            ->assertSessionHasNoErrors();
+        // The short shifts page lists each late day, opening that day's attendance, and takes the days absent.
+        $this->actingAs($owner)->get(route('payroll.short-shift', $run))->assertOk()
+            ->assertSee('Bilal')->assertSee('id="line-'.$line->id.'"', false)->assertSee('data-field="late_absent_days"', false)
+            ->assertSee(route('attendance.day', ['date' => '2026-11-17']).'#emp-'.$employee->id, false)->assertSee('No clock-in');
+        $this->actingAs($owner)->putJson(route('payroll.time.adjust', $run), ['line' => $line->id, 'late_absent_days' => 1.5])
+            ->assertOk()->assertJson(['cut' => 1500, 'net' => $netBefore - 1500]);
+
         $line->refresh();
         $this->assertSame(1.5, $line->late_absent_days);
         $this->assertSame(1500, $line->lateDeduction());

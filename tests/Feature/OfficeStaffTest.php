@@ -47,6 +47,22 @@ class OfficeStaffTest extends TestCase
             ->assertSee('data-office="1"', false);
     }
 
+    public function test_office_staff_are_paid_in_full_whatever_their_attendance(): void
+    {
+        $office = Employee::factory()->create(['name' => 'Asif Dafter', 'monthly_salary' => 30000, 'office_staff' => true, 'joined_on' => null]);
+        Attendance::create(['employee_id' => $office->id, 'date' => '2026-11-17', 'status' => AttendanceStatus::Absent, 'shift' => 'day', 'source' => 'manual']);
+        Attendance::create(['employee_id' => $office->id, 'date' => '2026-11-18', 'status' => AttendanceStatus::Present, 'shift' => 'day',
+            'check_in' => '11:30', 'check_out' => null, 'source' => 'device']);
+
+        $line = app(PayrollCalculator::class)->calculate($office, Carbon::parse('2026-11-01'), array_merge(Setting::payrollRules(), ['unmarked_as' => 'absent']));
+
+        $this->assertSame(0, (int) $line->absence_deduction, 'No day is cut, marked absent or unmarked.');
+        $this->assertSame(0.0, (float) $line->absent_days);
+        $this->assertSame(0, $line->late_minutes);
+        $this->assertSame(0, $line->missing_punches);
+        $this->assertSame(30000, (int) $line->net_pay);
+    }
+
     public function test_the_salaries_sheet_counts_sundays_in_the_days_paid(): void
     {
         $owner = User::factory()->owner()->create();

@@ -36,6 +36,7 @@ use App\Http\Controllers\PaperStockController;
 use App\Http\Controllers\PaperTypeController;
 use App\Http\Controllers\PartyController;
 use App\Http\Controllers\PayrollRunController;
+use App\Http\Controllers\PayrollTimeController;
 use App\Http\Controllers\PlateJobController;
 use App\Http\Controllers\PlatePurchaseController;
 use App\Http\Controllers\PressReturnController;
@@ -257,9 +258,13 @@ Route::middleware('auth')->group(function () {
     Route::get('payroll/tenth', [PayrollRunController::class, 'tenth'])->middleware('can:staff.view')->name('payroll.tenth');
     Route::get('payroll/{payrollRun}', [PayrollRunController::class, 'show'])->middleware('can:staff.view')->name('payroll.show');
     Route::get('payroll/{payrollRun}/slips', [PayrollRunController::class, 'slips'])->middleware('can:staff.view')->name('payroll.slips');
+    // The month's overtime and short shifts behind the two amounts on the salaries sheet.
+    Route::get('payroll/{payrollRun}/overtime', [PayrollTimeController::class, 'overtime'])->middleware('can:staff.view')->name('payroll.overtime');
+    Route::get('payroll/{payrollRun}/short-shift', [PayrollTimeController::class, 'shortShift'])->middleware('can:staff.view')->name('payroll.short-shift');
     Route::middleware('can:payroll.prepare')->group(function () {
         Route::post('payroll', [PayrollRunController::class, 'store'])->name('payroll.store');
         Route::put('payroll/{payrollRun}/lines', [PayrollRunController::class, 'updateLines'])->name('payroll.lines.update');
+        Route::put('payroll/{payrollRun}/time', [PayrollTimeController::class, 'adjust'])->name('payroll.time.adjust');
         Route::post('payroll/{payrollRun}/recalculate', [PayrollRunController::class, 'recalculate'])->name('payroll.recalculate');
     });
     Route::middleware('can:payroll.finalize')->group(function () {

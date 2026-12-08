@@ -65,7 +65,7 @@
                     $old = fn ($f, $v = null) => old("rows.{$e->id}.{$f}", $v);
                 @endphp
                 @php $kind = $r?->shiftKind() ?? ($e->shift === 'night' ? 'night' : 'day'); @endphp
-                <tr data-row data-shift="{{ $kind }}" data-status="{{ $r?->status->value ?? 'none' }}" data-late="{{ $r && $r->lateMinutes() > 0 ? 1 : 0 }}" data-ot="{{ $r && $r->overtime_minutes > 0 ? 1 : 0 }}" data-office="{{ $e->office_staff ? 1 : 0 }}" data-missing="{{ $r && ($r->missingIn() || $r->missingOut()) ? 1 : 0 }}">
+                <tr id="emp-{{ $e->id }}" data-row data-shift="{{ $kind }}" data-status="{{ $r?->status->value ?? 'none' }}" data-late="{{ $r && $r->lateMinutes() > 0 ? 1 : 0 }}" data-ot="{{ $r && $r->overtime_minutes > 0 ? 1 : 0 }}" data-office="{{ $e->office_staff ? 1 : 0 }}" data-missing="{{ $r && ($r->missingIn() || $r->missingOut()) ? 1 : 0 }}">
                     <td><input type="checkbox" form="shiftForm" name="employee_ids[]" value="{{ $e->id }}" data-tick aria-label="{{ __('Select :name', ['name' => $e->name]) }}"></td>
                     <td><span class="att-dot {{ $r?->tone() }}" data-dot></span><b>{{ $e->localName() }}</b> <span @class(['shift-tag', 'night' => $kind === 'night'])>{{ $kind === 'night' ? __('Night') : __('Day') }}</span><div class="meta">{{ $e->code }} · {{ $e->designation }}@if ($r?->source === 'device') · {{ __('from device') }}@endif</div></td>
                     <td>

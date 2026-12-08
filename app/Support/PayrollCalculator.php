@@ -91,10 +91,14 @@ class PayrollCalculator
         $all = Attendance::query()->where('employee_id', $employee->id)
             ->whereBetween('date', [$from->copy()->subDay()->startOfDay(), $to->copy()->addDay()->endOfDay()])->get()
             ->keyBy(fn (Attendance $a) => $a->date->toDateString());
+        // Office staff are paid in full: their attendance (absences, late time, missed punches, overtime) is not counted.
+        if ($employee->office_staff) {
+            $all = collect();
+        }
         $records = $all->filter(fn (Attendance $a) => $a->date->between($from->copy()->startOfDay(), $to->copy()->endOfDay()));
         $count = fn (AttendanceStatus $status) => $records->where('status', $status)->count();
         // Someone who never punches on the machine (e.g. a foreman) is present on any working day not marked otherwise.
-        $unmarkedAs = $employee->always_present ? 'present' : $rules['unmarked_as'];
+        $unmarkedAs = $employee->always_present || $employee->office_staff ? 'present' : $rules['unmarked_as'];
 
         // Absent: marked absent, or no mark when unmarked days count as absent (only days already past).
         $isAbsent = function (Carbon $day) use ($all, $unmarkedAs, $employee, $start, $end): bool {
@@ -150,8 +154,9 @@ class PayrollCalculator
             'leave_days' => $count(AttendanceStatus::Leave),
             'off_days' => $count(AttendanceStatus::Off),
             'unmarked_days' => $unmarked,
-            'overtime_hours' => $overtimeHours,
-            'overtime_amount' => PressMath::roundToTen($hourlyOvertime * $overtimeHours),
+            // The hours the attendance adds up to; hours typed on the sheet are kept instead.
+            'counted_overtime_hours' => $overtimeHours,
+            'overtime_hours' => $line->overtime_overridden ? (float) $line->overtime_hours : $overtimeHours,
             'late_minutes' => (int) $records->sum(fn (Attendance $a) => $a->lateMinutes()),
             // Days with no clock-in or no clock-out: the manager decides whether to mark days absent for them.
             'missing_punches' => $records->filter(fn (Attendance $a) => $a->missingIn() || $a->missingOut())->count(),
@@ -159,6 +164,8 @@ class PayrollCalculator
             'absence_deduction' => PressMath::roundToTen($employee->monthly_salary - $dailyRate * $paidDays),
             'advances_deducted' => $this->unsettledAdvances($employee, $end),
         ]);
+
+        $line->overtime_amount = PressMath::roundToTen($hourlyOvertime * (float) $line->overtime_hours);
 
         if (! $line->loan_overridden) {
             $line->loan_deducted = $this->loanInstalments($employee, $end);

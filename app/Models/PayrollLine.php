@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * One employee's salary for a payroll month.
  */
-#[Fillable(['payroll_run_id', 'employee_id', 'monthly_salary', 'days_in_month', 'present_days', 'absent_days', 'leave_days', 'off_days', 'unmarked_days', 'overtime_hours', 'overtime_amount', 'late_minutes', 'missing_punches', 'late_absent_days', 'absence_deduction', 'bonus', 'advances_deducted', 'loan_deducted', 'loan_overridden', 'other_deduction', 'net_pay', 'note', 'taken_from_foreman'])]
+#[Fillable(['payroll_run_id', 'employee_id', 'monthly_salary', 'days_in_month', 'present_days', 'absent_days', 'leave_days', 'off_days', 'unmarked_days', 'overtime_hours', 'counted_overtime_hours', 'overtime_overridden', 'overtime_amount', 'late_minutes', 'missing_punches', 'late_absent_days', 'absence_deduction', 'bonus', 'advances_deducted', 'loan_deducted', 'loan_overridden', 'other_deduction', 'net_pay', 'note', 'taken_from_foreman'])]
 class PayrollLine extends Model
 {
     /** @use HasFactory<PayrollLineFactory> */
@@ -30,6 +30,8 @@ class PayrollLine extends Model
             'missing_punches' => 'integer',
             'late_absent_days' => 'float',
             'loan_overridden' => 'boolean',
+            'counted_overtime_hours' => 'float',
+            'overtime_overridden' => 'boolean',
         ];
     }
 
@@ -57,6 +59,18 @@ class PayrollLine extends Model
     /**
      * The days the manager marks absent for coming late, at the day's rate, rounded to the nearest Rs 10.
      */
+    /**
+     * One hour of overtime at this month's rules: the day's rate over the hours of a day, times the multiplier.
+     *
+     * @param  array{ot_divisor?: float, ot_multiplier?: float}  $rules
+     */
+    public function overtimeRate(array $rules): float
+    {
+        $divisor = (float) ($rules['ot_divisor'] ?? 0);
+
+        return $divisor > 0 ? $this->dailyRate() / $divisor * (float) ($rules['ot_multiplier'] ?? 1) : 0;
+    }
+
     public function lateDeduction(): int
     {
         return PressMath::roundToTen($this->dailyRate() * (float) $this->late_absent_days);
