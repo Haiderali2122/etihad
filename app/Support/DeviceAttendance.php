@@ -197,9 +197,10 @@ class DeviceAttendance
         if (blank($employee->device_code)) {
             return;
         }
-        $kind ??= $employee->shift === Attendance::NightShift ? Attendance::NightShift : Attendance::DayShift;
-        $sessions = $this->sessions((string) $employee->device_code, Carbon::parse($date), $kind);
         $day = Attendance::forDay($employee->id, $date);
+        // A day already worked out keeps the shift it was worked on; a new day takes the person's shift now.
+        $kind ??= $day->exists && $day->shift ? $day->shiftKind() : ($employee->shift === Attendance::NightShift ? Attendance::NightShift : Attendance::DayShift);
+        $sessions = $this->sessions((string) $employee->device_code, Carbon::parse($date), $kind);
 
         if ($sessions === []) {
             // e.g. the next morning's punch turned out to close an overnight stay, not open a new day.
@@ -361,21 +362,63 @@ class DeviceAttendance
             && $window($d)->last()->gte($startOf($d->copy()->addDay())->subMinutes(120));
 
         $yesterday = $day->copy()->subDay();
+        // The day the shift changes (the swap Sunday) is not joined to the days before it: a punch is only handed
+        // across to the day before when that day was worked on the same shift.
+        $employeeId = Employee::query()->where('device_code', $pin)->value('id');
+        $shiftBefore = $employeeId ? Attendance::query()->where('employee_id', $employeeId)->whereDate('date', '<', $day->toDateString())
+            ->orderByDesc('date')->value('shift') : null;
+        $sameShiftBefore = $shiftBefore === null || $shiftBefore === $kind;
         $own = $window($day)->values();
-        if ($closesDayBefore($day)) {
+        if ($sameShiftBefore && $closesDayBefore($day)) {
             $own = $own->slice(1)->values();
         }
         if ($opensNextDay($day) && $own->isNotEmpty()) {
             $own = $own->slice(0, -1)->values();
         }
-        if ($opensNextDay($yesterday)) {
+        if ($sameShiftBefore && $opensNextDay($yesterday)) {
             $own->prepend($window($yesterday)->last());
         }
-        if ($closesDayBefore($day->copy()->addDay())) {
+        // A punch the day before already ended on (e.g. a night shift's morning clock-out the day the shifts
+        // swap) is not used again.
+        $usedUntil = $employeeId ? $this->lastOut(Attendance::forDay($employeeId, $yesterday->toDateString()), $yesterday) : null;
+        $own = $own->filter(fn (Carbon $at) => $usedUntil === null || $at->gt($usedUntil->copy()->addMinutes(2)))->values();
+        // Only a day that was worked takes the next morning's punch as its clock-out.
+        if ($own->isNotEmpty() && $closesDayBefore($day->copy()->addDay())) {
             $own->push($window($day->copy()->addDay())->first());
         }
 
         return $own->sort()->values();
+    }
+
+    /**
+     * When a worked-out day's last clock-out happened, walking its times in order from the morning of the day.
+     */
+    private function lastOut(Attendance $attendance, Carbon $date): ?Carbon
+    {
+        if (! $attendance->exists || $attendance->source !== 'device' || empty($attendance->sessions)) {
+            return null;
+        }
+        $cursor = $date->copy()->startOfDay();
+        $last = null;
+        foreach ($attendance->sessions as $session) {
+            foreach ([0, 1] as $i) {
+                if (blank($session[$i] ?? null)) {
+                    continue;
+                }
+                [$h, $m] = array_map('intval', explode(':', (string) $session[$i]));
+                $at = $cursor->copy()->setTime($h, $m);
+                if ($at->lt($cursor)) {
+                    $at->addDay();
+                }
+                if ($i === 1) {
+                    $at->addDays((int) ($session[2] ?? 0));
+                    $last = $at->copy();
+                }
+                $cursor = $at;
+            }
+        }
+
+        return $last;
     }
 
     /**

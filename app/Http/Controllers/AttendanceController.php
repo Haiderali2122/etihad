@@ -65,7 +65,7 @@ class AttendanceController extends Controller
             Attendance::query()->where('employee_id', $employee->id)->where('source', 'manual')
                 ->whereDate('date', '>=', $from)->update(['shift' => $data['shift']]);
             for ($day = $from->copy(); $day->lte(today()); $day->addDay()) {
-                $device->syncDay($employee, $day->toDateString());
+                $device->syncDay($employee, $day->toDateString(), $data['shift']);
             }
         }
 

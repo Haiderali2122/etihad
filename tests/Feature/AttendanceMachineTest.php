@@ -322,6 +322,33 @@ class AttendanceMachineTest extends TestCase
         $this->assertSame(720 + 240, Attendance::forDay($sleeper->id, '2026-11-09')->overtime_minutes, 'Came back at 9 AM: 12 + 4 hours.');
         $this->assertSame(720, Attendance::forDay($sleeper->id, '2026-11-11')->overtime_minutes, 'Did not come back: 12 hours.');
 
+        // The swap: the day man works Sunday round the clock and comes back Monday at 9 PM on the night shift;
+        // the night man ends Saturday night on Sunday morning, is off, and comes back Monday at 9 AM on the day shift.
+        $dayMan = Employee::factory()->create(['name' => 'Day man', 'device_code' => '74']);
+        $nightMan = Employee::factory()->create(['name' => 'Night man', 'device_code' => '75', 'shift' => 'night']);
+        $this->push('ATTLOG', '74	2026-11-28 09:00:00	0	15
+74	2026-11-28 21:00:00	1	15
+74	2026-11-29 09:02:00	0	15
+74	2026-11-30 09:05:00	1	15
+'
+            .'75	2026-11-28 21:00:00	0	15
+75	2026-11-29 09:00:00	1	15
+', '15');
+        $this->assertSame([['09:02', '09:05', 1]], Attendance::forDay($dayMan->id, '2026-11-29')->sessions);
+        $this->actingAs($owner)->post(route('attendance.move-shift'), ['employee_ids' => [$dayMan->id], 'shift' => 'night', 'date' => '2026-11-30']);
+        $this->actingAs($owner)->post(route('attendance.move-shift'), ['employee_ids' => [$nightMan->id], 'shift' => 'day', 'date' => '2026-11-30']);
+        $this->push('ATTLOG', '74	2026-11-30 21:02:00	0	15
+74	2026-12-01 09:09:00	1	15
+'
+            .'75	2026-11-30 09:01:00	0	15
+75	2026-11-30 21:03:00	1	15
+', '16');
+        $this->assertSame([['09:02', '09:05', 1]], Attendance::forDay($dayMan->id, '2026-11-29')->sessions, 'Sunday stays one 24-hour duty.');
+        $this->assertSame([['21:02', '09:09']], Attendance::forDay($dayMan->id, '2026-11-30')->sessions, 'Monday night starts with his 9 PM punch.');
+        $this->assertSame([['21:00', '09:00']], Attendance::forDay($nightMan->id, '2026-11-28')->sessions);
+        $this->assertFalse(Attendance::forDay($nightMan->id, '2026-11-29')->exists, 'Sunday off.');
+        $this->assertSame([['09:01', '21:03']], Attendance::forDay($nightMan->id, '2026-11-30')->sessions, 'Monday day starts with his 9 AM punch.');
+
         // Working on Sunday: all of it is overtime, and nobody is late on a Sunday.
         $this->assertSame(450, Attendance::overtimeFor('2026-11-15', '09:30', '17:00'));
 
