@@ -450,8 +450,9 @@ class MachinesDashboardReportsSettingsE2ETest extends TestCase
         $this->actingAs($owner)->get(route('reports.index', $range))->assertOk()
             ->assertViewHas('purchases_by_supplier', fn ($rows) => $rows->sole() === ['Name' => 'Ink House', 'Bills' => 2, 'Amount (Rs)' => 3000])
             ->assertViewHas('purchases_by_category', fn ($rows) => $rows->sole() === ['Name' => 'Inks', 'Bills' => 2, 'Amount (Rs)' => 3000])
-            // Purchase bills and repair payments are also Cash-out expenses now, each under its own head.
-            ->assertViewHas('expenses_by_head', fn ($rows) => $rows->keyBy('Head')->map(fn ($r) => $r['Amount (Rs)'])->sortKeys()->all() === ['Machine repair' => 1350, 'Purchases' => 3000, 'Tea' => 500])
+            // Purchase bills and repair payments are also Cash-out expenses now, each under its own head; a category
+            // with purchases has its own tab, so its payments go under its name.
+            ->assertViewHas('expenses_by_head', fn ($rows) => $rows->keyBy('Head')->map(fn ($r) => $r['Amount (Rs)'])->sortKeys()->all() === ['Inks' => 3000, 'Machine repair' => 1350, 'Tea' => 500])
             ->assertViewHas('machine_spend', fn ($rows) => $rows->sole() === ['Machine' => 'P-01 Offset', 'Bills' => 2, 'Discount (Rs)' => 150, 'Paid (Rs)' => 1350, 'Cash expenses (Rs)' => 0, 'Total (Rs)' => 1350])
             ->assertViewHas('paper_movement', fn ($rows) => $rows->sole()['Received'] === 700
                 && $rows->sole()['In-house'] === 100 && $rows->sole()['Outsource'] === 40 && $rows->sole()['Returned'] === 7);
@@ -744,6 +745,11 @@ class MachinesDashboardReportsSettingsE2ETest extends TestCase
                 $bindings = collect($route->signatureParameters(['subClass' => UrlRoutable::class]))
                     ->mapWithKeys(fn (\ReflectionParameter $p) => [$p->getName() => $p->getType()?->getName()]);
                 foreach ($names as $name) {
+                    if ($name === 'stat') {
+                        $params[$name] = 'manager-cash';
+
+                        continue;
+                    }
                     if ($name === 'locale') {
                         $params[$name] = 'ur';
 

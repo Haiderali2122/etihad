@@ -13,7 +13,11 @@
         <tr data-href="{{ route('records.show', ['plate-job', $j->id]) }}">
             <td><bdi dir="ltr">{{ $j->job_on->format('j M Y') }}</bdi></td>
             @if ($withProcessor)<td><b>{{ $j->processor->name }}</b></td>@endif
-            <td>{{ $j->book_name ?: '—' }}@if ($j->workOrder)<div class="meta">{{ $j->workOrder->number }}</div>@endif @if ($j->note)<div class="meta">{{ $j->note }}</div>@endif</td>
+            {{-- The book is written when plates come back: each book with how many of this job's plates were for it. --}}
+            @php $returnedBooks = $j->returnedBooks(); @endphp
+            <td>@if ($j->book_name)<div>{{ $j->book_name }}</div>@endif
+                @foreach ($returnedBooks as $bookTitle => $bookPlates)@if (mb_strtolower($bookTitle) !== mb_strtolower((string) $j->book_name) || count($returnedBooks) > 1)<div>{{ $bookTitle }} <span class="meta" style="display:inline">— {{ trans_choice(':count plate|:count plates', $bookPlates) }}</span></div>@endif @endforeach
+                @if (! $j->book_name && ! $returnedBooks)—@endif @if ($j->workOrder)<div class="meta">{{ $j->workOrder->number }}</div>@endif @if ($j->note)<div class="meta">{{ $j->note }}</div>@endif</td>
             <td class="r num">{{ number_format($j->plates) }}<div class="meta"><bdi dir="ltr">@if ($j->plate_size){{ $j->plate_size }} · @endif Rs {{ rtrim(rtrim(number_format((float) $j->rate, 2), '0'), '.') }}</bdi></div></td>
             <td class="r num">{{ number_format($j->returned_plates) }}</td>
             <td class="r num"><b @style(['color:var(--bad)' => $j->platesHeld() > 0])>{{ number_format($j->platesHeld()) }}</b></td>

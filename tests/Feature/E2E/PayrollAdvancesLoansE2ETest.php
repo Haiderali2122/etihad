@@ -101,7 +101,9 @@ class PayrollAdvancesLoansE2ETest extends TestCase
             $this->actingAs($this->owner)->get($url)->assertOk();
         }
 
-        $this->actingAs($this->owner)->get(route('payroll.show', $run))->assertSee('Worker Waqas')->assertSee('Foreman Fazal')->assertSee('Finalize');
+        $this->actingAs($this->owner)->get(route('payroll.show', $run))->assertSee('Worker Waqas')->assertSee('Foreman Fazal')->assertSee('Finalize')
+            // The sheet has no Bonus or Other column; overtime is highlighted.
+            ->assertDontSee('[bonus]', false)->assertDontSee('[other_deduction]', false)->assertSee('background:var(--good-bg);color:var(--good)', false);
     }
 
     public function test_guests_are_sent_to_login_and_users_without_staff_view_get_403(): void

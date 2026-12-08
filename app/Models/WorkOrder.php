@@ -37,7 +37,7 @@ class WorkOrder extends Model
             'printed_on' => 'date',
             'printed_copies' => 'integer',
             'copies' => 'integer',
-            'forms' => 'decimal:2',
+            'forms' => 'decimal:3',
             'wastage_percent' => 'decimal:2',
             'rims_needed' => 'integer',
             'printing_rate' => 'decimal:2',
@@ -366,7 +366,7 @@ class WorkOrder extends Model
     public function approvalDetail(): string
     {
         return __(':copies copies, :forms forms, :rims rims to :where', [
-            'copies' => number_format($this->copies), 'forms' => InventoryItem::qty($this->forms),
+            'copies' => number_format($this->copies), 'forms' => InventoryItem::qty($this->forms, 3),
             'rims' => number_format($this->rims_needed), 'where' => $this->printedAt(),
         ]);
     }

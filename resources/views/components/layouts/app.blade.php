@@ -2,15 +2,16 @@
 @php
     $user = auth()->user();
     $pendingCount = $user->can('approve') ? app(\App\Http\Controllers\ApprovalController::class)->pendingItems()->count() : 0;
-    // Petrol, diesel, glue and ink each get their own sidebar entry, opening their tab on the Inventory page.
+    // Diesel, glue, ink and raddi each get their own sidebar entry, opening their tab on the Inventory page; any other
+    // category's tab is reached from the Inventory page, which stays highlighted.
     $materialTab = preg_match('/^material-\d+$/', (string) request()->query('tab')) ? request()->query('tab') : null;
-    $materials = $user->can('purchases.view') ? \App\Models\InventoryCategory::query()->active()->where('show_as_tab', true)->orderBy('name')->get() : collect();
+    $materials = $user->can('purchases.view') ? \App\Models\InventoryCategory::query()->active()->where('show_as_tab', true)->inSidebar()->orderBy('name')->get() : collect();
     $activeOrders = $user->can('orders.view') ? \App\Models\WorkOrder::query()->whereIn('stage', ['printing', 'folding', 'binding', 'ready'])->count() : 0;
     $nav = [
         ['route' => 'dashboard', 'match' => 'dashboard', 'icon' => 'dash', 'label' => __('Dashboard')],
         ['group' => __('Control')],
         ['route' => 'paper.index', 'match' => ['paper*', 'godowns.*'], 'icon' => 'paper', 'label' => __('Paper stock'), 'can' => 'paper.view'],
-        ['route' => 'inventory.index', 'match' => ['inventory*', 'purchases.*'], 'on' => request()->routeIs('inventory*', 'purchases.*') && ! $materialTab, 'icon' => 'box', 'label' => __('Inventory'), 'can' => 'purchases.view'],
+        ['route' => 'inventory.index', 'match' => ['inventory*', 'purchases.*'], 'on' => request()->routeIs('inventory*', 'purchases.*') && ! $materials->contains(fn ($m) => $materialTab === 'material-'.$m->id), 'icon' => 'box', 'label' => __('Inventory'), 'can' => 'purchases.view'],
         ['route' => 'plate-stock.index', 'match' => 'plate-stock.*', 'icon' => 'file', 'label' => __('Plate stock'), 'can' => 'purchases.view'],
         ...$materials->map(fn ($m) => ['route' => 'inventory.index', 'params' => ['tab' => 'material-'.$m->id], 'match' => 'inventory.index', 'on' => $materialTab === 'material-'.$m->id, 'icon' => 'drop', 'label' => $m->localName(), 'can' => 'purchases.view'])->all(),
         ['route' => 'expenses.index', 'match' => ['expenses.*', 'expense-heads.*'], 'icon' => 'wallet', 'label' => __('Cash-out'), 'can' => 'expenses.view'],
@@ -224,6 +225,13 @@
         });
     };
     stackTables();
+    // A pick-or-type box opens its list when clicked, like a dropdown; typing a new entry still works.
+    document.addEventListener('click', e => {
+        const box = e.target.closest('input[list]');
+        if (box && typeof box.showPicker === 'function') {
+            try { box.showPicker(); } catch (err) { /* not supported here */ }
+        }
+    });
     // A row marked .row-link opens its record when clicked anywhere outside its own links and buttons.
     document.addEventListener('click', e => {
         const row = e.target.closest('tr.row-link[data-href]');

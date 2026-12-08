@@ -24,9 +24,9 @@
 
     <div class="grid g4">
         <x-kpi icon="wallet" :label="__('Monthly salary')" :foot="__('Rs :n a day this month', ['n' => number_format($employee->monthly_salary / $month->daysInMonth)])">Rs {{ number_format($employee->monthly_salary) }}</x-kpi>
-        <x-kpi icon="check" tone="good" :label="__('Present this month')" :foot="__(':a absent, :l leave', ['a' => $attendance->where('status.value', 'absent')->count(), 'l' => $attendance->where('status.value', 'leave')->count()])">{{ $attendance->where('status.value', 'present')->count() }}</x-kpi>
-        <x-kpi icon="send" tone="warn" :label="__('Open advances')" :foot="__('Comes off next salary')">Rs {{ number_format($openAdvances) }}</x-kpi>
-        <x-kpi icon="users" tone="bad" :label="__('Loan balance')">Rs {{ number_format($loanBalance) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'employee', 'employee' => $employee])" icon="check" tone="good" :label="__('Present this month')" :foot="__(':a absent, :l leave', ['a' => $attendance->where('status.value', 'absent')->count(), 'l' => $attendance->where('status.value', 'leave')->count()])">{{ $attendance->where('status.value', 'present')->count() }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'employee', 'employee' => $employee, 'show' => 'advances'])" icon="send" tone="warn" :label="__('Open advances')" :foot="__('Comes off next salary')">Rs {{ number_format($openAdvances) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'employee', 'employee' => $employee, 'show' => 'loans'])" icon="users" tone="bad" :label="__('Loan balance')">Rs {{ number_format($loanBalance) }}</x-kpi>
     </div>
 
     <div class="card">

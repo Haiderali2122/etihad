@@ -676,7 +676,7 @@ class PaperInventoryE2ETest extends TestCase
         $this->actingAs($clerk)->post(route('purchases.store'), [
             'purchased_on' => today()->toDateString(), 'party_id' => $supplier->id, 'inventory_item_id' => $item->id,
             'quantity' => 25, 'rate' => 740.5, 'bill_no' => 'B-1',
-        ])->assertRedirect(route('inventory.index', ['tab' => 'purchases']))
+        ])->assertRedirect(route('inventory.index', ['tab' => 'item-'.$item->id]))
             ->assertSessionHas('status', 'Purchase saved and sent for approval.');
 
         $purchase = Purchase::query()->sole();

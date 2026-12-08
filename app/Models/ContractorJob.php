@@ -51,7 +51,7 @@ class ContractorJob extends Model
             'kind' => ContractorJobKind::class,
             'done_on' => 'date',
             'job_on' => 'date',
-            'forms' => 'decimal:2',
+            'forms' => 'decimal:3',
             'copies' => 'integer',
             'folding_rate' => 'decimal:2',
             'form_rate' => 'decimal:2',
@@ -104,10 +104,11 @@ class ContractorJob extends Model
     public function formula(): string
     {
         $qty = fn ($v) => InventoryItem::qty($v);
+        $qty3 = fn ($v) => InventoryItem::qty($v, 3);
 
         $work = $this->kind === ContractorJobKind::Folding
-            ? "{$qty($this->forms)} × ".number_format($this->copies)." ÷ 1000 × {$qty($this->folding_rate)}"
-            : "({$qty($this->forms)} × {$qty($this->form_rate)} + {$qty($this->copy_rate)}) × ".number_format($this->copies).' ÷ 1000';
+            ? "{$qty3($this->forms)} × ".number_format($this->copies)." ÷ 1000 × {$qty($this->folding_rate)}"
+            : "({$qty3($this->forms)} × {$qty($this->form_rate)} + {$qty($this->copy_rate)}) × ".number_format($this->copies).' ÷ 1000';
 
         $extras = collect(array_keys(self::Extras))->filter(fn (string $extra) => $this->{$extra.'_rate'} !== null)
             ->map(fn (string $extra) => $qty($this->{$extra.'_rate'}));

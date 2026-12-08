@@ -16,9 +16,9 @@
     @if ($errors->any())<div class="flash err" role="alert"><x-icon name="alert" />{{ $errors->first() }}</div>@endif
 
     <div class="grid g3">
-        <x-kpi icon="fold" :label="__('Earned on jobs')">Rs {{ number_format($earned) }}</x-kpi>
-        <x-kpi icon="wallet" :label="__('Advances and payments')" :foot="__('Approved and waiting')">Rs {{ number_format($paid) }}</x-kpi>
-        <x-kpi icon="check" :tone="$balance > 0 ? 'bad' : 'good'" :label="$balance >= 0 ? __('Still to pay') : __('Paid ahead')">Rs {{ number_format(abs($balance)) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'contractor-earned', 'contractor' => $contractor->id])" icon="fold" :label="__('Earned on jobs')">Rs {{ number_format($earned) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'contractor-paid', 'contractor' => $contractor->id])" icon="wallet" :label="__('Advances and payments')" :foot="__('Approved and waiting')">Rs {{ number_format($paid) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'contractor-balance', 'contractor' => $contractor->id])" icon="check" :tone="$balance > 0 ? 'bad' : 'good'" :label="$balance >= 0 ? __('Still to pay') : __('Paid ahead')">Rs {{ number_format(abs($balance)) }}</x-kpi>
     </div>
 
     <div class="grid g-main">

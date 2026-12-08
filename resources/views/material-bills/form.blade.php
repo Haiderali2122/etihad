@@ -21,8 +21,8 @@
             <x-field name="spent_on" type="date" :label="__('Date')" :value="$bill->bill_on?->toDateString() ?? today()->toDateString()" required />
                 {{-- Type the supplier or pick one; a new name is added to Parties as a supplier, details can follow later. --}}
                 <div @class(['field', 'has-err' => $errors->has('supplier')])>
-                    <label for="f_supplier">{{ __('Supplier') }} @if ($category->addsStock())<span class="muted">*</span>@endif</label>
-                    <input type="text" id="f_supplier" name="supplier" value="{{ old('supplier', $bill->supplier) }}" list="supplierList" autocomplete="off" maxlength="120" @required($category->addsStock())>
+                    <label for="f_supplier">{{ __('Supplier') }} @if ($category->needsSupplier())<span class="muted">*</span>@endif</label>
+                    <input type="text" id="f_supplier" name="supplier" value="{{ old('supplier', $bill->supplier) }}" list="supplierList" autocomplete="off" maxlength="120" @required($category->needsSupplier())>
                     <datalist id="supplierList">@foreach ($suppliers as $s)<option value="{{ $s }}">@endforeach</datalist>
                     @error('supplier')<span class="err">{{ $message }}</span>@enderror
                 </div>

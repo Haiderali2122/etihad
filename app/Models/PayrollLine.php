@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * One employee's salary for a payroll month.
  */
-#[Fillable(['payroll_run_id', 'employee_id', 'monthly_salary', 'days_in_month', 'present_days', 'absent_days', 'leave_days', 'off_days', 'unmarked_days', 'overtime_hours', 'overtime_amount', 'absence_deduction', 'bonus', 'advances_deducted', 'loan_deducted', 'loan_overridden', 'other_deduction', 'net_pay', 'note', 'taken_from_foreman'])]
+#[Fillable(['payroll_run_id', 'employee_id', 'monthly_salary', 'days_in_month', 'present_days', 'absent_days', 'leave_days', 'off_days', 'unmarked_days', 'overtime_hours', 'overtime_amount', 'late_minutes', 'missing_punches', 'late_absent_days', 'absence_deduction', 'bonus', 'advances_deducted', 'loan_deducted', 'loan_overridden', 'other_deduction', 'net_pay', 'note', 'taken_from_foreman'])]
 class PayrollLine extends Model
 {
     /** @use HasFactory<PayrollLineFactory> */
@@ -26,6 +26,9 @@ class PayrollLine extends Model
             'leave_days' => 'float',
             'off_days' => 'float',
             'overtime_hours' => 'float',
+            'late_minutes' => 'integer',
+            'missing_punches' => 'integer',
+            'late_absent_days' => 'float',
             'loan_overridden' => 'boolean',
         ];
     }
@@ -51,9 +54,17 @@ class PayrollLine extends Model
         return $this->days_in_month ? $this->monthly_salary / $this->days_in_month : 0;
     }
 
+    /**
+     * The days the manager marks absent for coming late, at the day's rate, rounded to the nearest Rs 10.
+     */
+    public function lateDeduction(): int
+    {
+        return PressMath::roundToTen($this->dailyRate() * (float) $this->late_absent_days);
+    }
+
     public function gross(): int
     {
-        return $this->monthly_salary - $this->absence_deduction + $this->overtime_amount + $this->bonus;
+        return $this->monthly_salary - $this->absence_deduction - $this->lateDeduction() + $this->overtime_amount + $this->bonus;
     }
 
     public function deductions(): int

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ApprovalStatus;
 use App\Models\Concerns\RecordsDeletion;
 use Database\Factories\InventoryItemFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -10,6 +11,8 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -148,10 +151,48 @@ class InventoryItem extends Model
     /**
      * Format a quantity without trailing zeros: 25.00 → "25", 2.50 → "2.5".
      */
-    public static function qty(float|string|null $value): string
+    public static function qty(float|string|null $value, int $decimals = 2): string
     {
-        $formatted = number_format((float) $value, 2);
+        $formatted = number_format((float) $value, $decimals);
 
         return str_contains($formatted, '.') ? rtrim(rtrim($formatted, '0'), '.') : $formatted;
+    }
+
+    /**
+     * Every purchase in and every move out, newest first, with the running balance after each.
+     *
+     * @return Collection<int, array{date: Carbon, sort: string, kind: 'in'|'out', qty: float, who: ?string, ref: ?string, status: ?ApprovalStatus, model: Model, balance: float, counts: bool}>
+     */
+    public function ledger(): Collection
+    {
+        $in = $this->purchases()->with('party')->get()->map(fn ($p) => [
+            'date' => $p->purchased_on, 'sort' => $p->purchased_on->format('Ymd').'0'.str_pad((string) $p->id, 8, '0', STR_PAD_LEFT),
+            'kind' => 'in', 'qty' => (float) $p->quantity, 'who' => $p->party->name, 'ref' => $p->bill_no, 'status' => $p->status, 'model' => $p,
+        ]);
+        // Ink and glue bought through their tab's expense form.
+        $in = $in->concat($this->expenseLines()->with('expense')->get()->filter(fn ($l) => $l->expense)->map(fn ($l) => [
+            'date' => $l->expense->spent_on, 'sort' => $l->expense->spent_on->format('Ymd').'0'.str_pad((string) ($l->expense_id * 1000 + $l->id), 8, '0', STR_PAD_LEFT),
+            'kind' => 'in', 'qty' => (float) $l->quantity, 'who' => $l->expense->receiptNumber(), 'ref' => null, 'status' => $l->expense->status, 'model' => $l->expense,
+        ]));
+        // Ink and glue on bills from their tab.
+        $in = $in->concat($this->billLines()->with('bill')->get()->filter(fn ($l) => $l->bill)->map(fn ($l) => [
+            'date' => $l->bill->bill_on, 'sort' => $l->bill->bill_on->format('Ymd').'0'.str_pad((string) ($l->material_bill_id * 1000 + $l->id), 8, '0', STR_PAD_LEFT),
+            'kind' => 'in', 'qty' => (float) $l->quantity, 'who' => trim($l->bill->receiptNumber().' '.$l->bill->supplier), 'ref' => null, 'status' => ApprovalStatus::Approved, 'model' => $l->bill,
+        ]));
+        $out = $this->issues()->with(['machine', 'employee'])->get()->map(fn (InventoryIssue $i) => [
+            'date' => $i->issued_on, 'sort' => $i->issued_on->format('Ymd').'1'.str_pad((string) $i->id, 8, '0', STR_PAD_LEFT),
+            'kind' => 'out', 'qty' => $i->used(), 'who' => $i->issued_to, 'ref' => $i->reference, 'status' => $i->status, 'model' => $i,
+        ]);
+
+        $running = 0.0;
+
+        return $in->concat($out)->sortBy('sort')->map(function (array $row) use (&$running): array {
+            $counts = $row['status']?->value !== 'rejected';
+            if ($counts) {
+                $running += $row['kind'] === 'in' ? $row['qty'] : -$row['qty'];
+            }
+
+            return $row + ['balance' => $running, 'counts' => $counts];
+        })->reverse()->values();
     }
 }

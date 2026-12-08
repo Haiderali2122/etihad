@@ -8,9 +8,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * Plates a processor sent back on one date. A plate job's returned total is the sum of its returns.
+ * Plates a processor sent back on one date, with the book they were for. A plate job's returned total is the sum
+ * of its returns.
  */
-#[Fillable(['plate_job_id', 'returned_on', 'plates', 'note', 'created_by'])]
+#[Fillable(['plate_job_id', 'returned_on', 'plates', 'book_name', 'note', 'created_by'])]
 class PlateReturn extends Model
 {
     use RecordsDeletion;

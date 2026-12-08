@@ -6,9 +6,9 @@
     </x-page-head>
 
     <div class="grid g3">
-        <x-kpi icon="orders" :label="__('In production')" :foot="__(':n copies', ['n' => number_format($inProduction->sum('copies'))])">{{ $inProduction->count() }}</x-kpi>
-        <x-kpi icon="clock" tone="warn" :label="__('Waiting approval')">{{ $columns['waiting']->count() }}</x-kpi>
-        <x-kpi icon="alert" tone="bad" :label="__('Past due date')">{{ $overdue }}</x-kpi>
+        <x-kpi :href="route('details.show', 'orders-in-production')" icon="orders" :label="__('In production')" :foot="__(':n copies', ['n' => number_format($inProduction->sum('copies'))])">{{ $inProduction->count() }}</x-kpi>
+        <x-kpi :href="route('details.show', 'orders-waiting')" icon="clock" tone="warn" :label="__('Waiting approval')">{{ $columns['waiting']->count() }}</x-kpi>
+        <x-kpi :href="route('details.show', 'orders-overdue')" icon="alert" tone="bad" :label="__('Past due date')">{{ $overdue }}</x-kpi>
     </div>
 
     <div class="board">

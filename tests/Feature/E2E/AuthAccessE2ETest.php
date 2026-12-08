@@ -558,6 +558,7 @@ class AuthAccessE2ETest extends TestCase
                     'type' => 'expense',
                     'id' => Expense::factory()->create()->id,
                     'locale' => 'ur',
+                    'stat' => 'manager-cash',
                     default => throw new \RuntimeException("no factory for {$name}"),
                 };
             } catch (Throwable $e) {

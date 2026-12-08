@@ -36,7 +36,7 @@ class BookTest extends TestCase
 
         $book = Book::query()->sole();
         $this->assertSame(['Standard', 'Small'], $book->formats->pluck('name')->all());
-        $this->assertSame('6.50', $book->formats[1]->forms);
+        $this->assertSame('6.500', $book->formats[1]->forms);
         $this->assertNull($book->formats[1]->folding_rate);
     }
 
@@ -56,16 +56,17 @@ class BookTest extends TestCase
         $this->assertSame('35.00', $format->fresh()->folding_rate);
     }
 
-    public function test_forms_take_any_value_up_to_two_decimals(): void
+    public function test_forms_take_any_value_up_to_three_decimals(): void
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)->post(route('books.store'), ['name' => 'Decimal forms', 'is_active' => 1, 'formats' => [['name' => 'Standard', 'forms' => 20.25]]])
+        $this->actingAs($user)->post(route('books.store'), ['name' => 'Decimal forms', 'is_active' => 1, 'formats' => [['name' => 'Standard', 'forms' => 5.875]]])
             ->assertSessionHasNoErrors();
-        $this->assertSame('20.25', Book::query()->sole()->formats->sole()->forms);
-        $this->actingAs($user)->get(route('paper-issues.create'))->assertOk()->assertSee('id="c_formats" type="number" min="0" step="0.01"', false);
+        $this->assertSame('5.875', Book::query()->sole()->formats->sole()->forms);
+        $this->assertSame('5.875', Book::query()->sole()->formats->sole()->formsLabel());
+        $this->actingAs($user)->get(route('paper-issues.create'))->assertOk()->assertSee('id="c_formats" type="number" min="0" step="0.001"', false);
 
-        $this->actingAs($user)->post(route('books.store'), ['name' => 'Too fine', 'formats' => [['name' => 'Standard', 'forms' => 20.255]]])
+        $this->actingAs($user)->post(route('books.store'), ['name' => 'Too fine', 'formats' => [['name' => 'Standard', 'forms' => 20.2555]]])
             ->assertSessionHasErrors('formats.0.forms');
     }
 
@@ -95,7 +96,7 @@ class BookTest extends TestCase
             ],
         ])->assertRedirect(route('books.show', $book));
 
-        $this->assertSame('12.00', $keep->refresh()->forms);
+        $this->assertSame('12.000', $keep->refresh()->forms);
         $this->assertModelMissing($drop);
         $this->assertSame(['Standard', 'Gift edition'], $book->formats()->pluck('name')->all());
     }

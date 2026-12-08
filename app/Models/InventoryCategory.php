@@ -52,19 +52,57 @@ class InventoryCategory extends Model
     }
 
     /**
-     * Diesel, Glue and Ink expenses are entered as quantity × price per quantity; other tabs take a price.
+     * Every material tab (except Raddi, which is sold) is bought on bills: quantity × price, paid later in parts.
      */
     public function usesQuantity(): bool
     {
-        return in_array(mb_strtolower(trim($this->name)), ['diesel', 'glue', 'ink'], true);
+        return ! $this->isSale();
     }
 
     /**
-     * Ink and glue bought through their tab's expense form are added to stock.
+     * Diesel, Glue, Ink and Raddi hold several items each: they have a link in the sidebar and a tab for the whole
+     * category. In every other category each item is its own tab on the Inventory page.
+     */
+    public const InSidebar = ['diesel', 'glue', 'ink', 'raddi'];
+
+    public function scopeInSidebar(Builder $query): void
+    {
+        $query->whereRaw('LOWER(TRIM(name)) IN (?, ?, ?, ?)', self::InSidebar);
+    }
+
+    public function scopeNotInSidebar(Builder $query): void
+    {
+        $query->whereRaw('LOWER(TRIM(name)) NOT IN (?, ?, ?, ?)', self::InSidebar);
+    }
+
+    public function isInSidebar(): bool
+    {
+        return in_array(mb_strtolower(trim($this->name)), self::InSidebar, true);
+    }
+
+    /**
+     * The Inventory tab something bought in this category shows on: the category's own tab for Diesel, Glue, Ink and
+     * Raddi, otherwise the item's tab.
+     */
+    public function tabFor(?InventoryItem $item): string
+    {
+        return $this->isInSidebar() || ! $item ? 'material-'.$this->id : 'item-'.$item->id;
+    }
+
+    /**
+     * Ink and glue bills name their supplier.
+     */
+    public function needsSupplier(): bool
+    {
+        return in_array(mb_strtolower(trim($this->name)), ['glue', 'ink'], true);
+    }
+
+    /**
+     * Whatever is bought goes into stock as soon as it is bought, paid or not. Raddi is sold, not bought.
      */
     public function addsStock(): bool
     {
-        return in_array(mb_strtolower(trim($this->name)), ['glue', 'ink'], true);
+        return ! $this->isSale();
     }
 
     /**

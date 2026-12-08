@@ -10,9 +10,9 @@
     </x-page-head>
     @php $approved = $repairs->where('status', \App\Enums\ApprovalStatus::Approved); @endphp
     <div class="grid g4">
-        <x-kpi icon="wrench" tone="bad" :label="__('Repairs paid')" :foot="trans_choice(':count bill|:count bills', $approved->count())">Rs {{ number_format($approved->sum('amount_paid')) }}</x-kpi>
-        <x-kpi icon="down" tone="good" :label="__('Discounts won')">Rs {{ number_format($approved->sum('discount')) }}</x-kpi>
-        <x-kpi icon="wallet" :label="__('Cash expenses')" :foot="__('From the roznamcha')">Rs {{ number_format($expenses->sum('amount')) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'machine', 'machine' => $machine])" icon="wrench" tone="bad" :label="__('Repairs paid')" :foot="trans_choice(':count bill|:count bills', $approved->count())">Rs {{ number_format($approved->sum('amount_paid')) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'machine', 'machine' => $machine, 'show' => 'discounts'])" icon="down" tone="good" :label="__('Discounts won')">Rs {{ number_format($approved->sum('discount')) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'machine', 'machine' => $machine, 'show' => 'expenses'])" icon="wallet" :label="__('Cash expenses')" :foot="__('From the roznamcha')">Rs {{ number_format($expenses->sum('amount')) }}</x-kpi>
         <x-kpi icon="box" :label="__('Purchase price')">{{ $machine->purchase_price ? 'Rs '.number_format($machine->purchase_price) : '—' }}</x-kpi>
     </div>
     <div class="card">

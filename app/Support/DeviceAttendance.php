@@ -14,11 +14,14 @@ use Illuminate\Support\Collection;
 
 /**
  * Turns what the ZKTeco machine sends (ADMS push) into attendance. People on the machine are matched to employees
- * by machine number (AC-No.) or by name; each day's first punch is the time in and the last the time out. Days
+ * by machine number (AC-No.) or by name; each shift day's punches pair up in order as ins and outs. Days
  * someone changed by hand are left alone.
  */
 class DeviceAttendance
 {
+    /** A shift day's punches start an hour before its shift does: day 8 AM to 8 AM, night 8 PM to 8 PM. */
+    private const WindowLead = [Attendance::DayShift => 60, Attendance::NightShift => 60];
+
     /**
      * ATTLOG lines: "PIN<TAB>YYYY-MM-DD HH:MM:SS<TAB>state<TAB>verify…". Returns how many lines were read.
      */
@@ -49,6 +52,7 @@ class DeviceAttendance
             ]);
             $days[$pin][$at->copy()->subDay()->toDateString()] = true;
             $days[$pin][$at->toDateString()] = true;
+            $days[$pin][$at->copy()->addDay()->toDateString()] = true;
         }
 
         foreach ($days as $pin => $dates) {
@@ -183,18 +187,21 @@ class DeviceAttendance
     }
 
     /**
-     * One employee's shift day from their punches: first punch in, last punch out, and overtime by the shift's rules. A day changed by hand on the day sheet is kept as it is.
+     * One employee's shift day from their punches, paired in order: in, out, in, out. Each pair is a sitting (e.g.
+     * the night shift, then a day's work after it); the first In and last Out go on the sheet and overtime counts
+     * every sitting. A day changed by hand on the day sheet is kept as it is. $kind is the shift to read the day
+     * on; by default the person's shift.
      */
-    public function syncDay(Employee $employee, string $date): void
+    public function syncDay(Employee $employee, string $date, ?string $kind = null): void
     {
         if (blank($employee->device_code)) {
             return;
         }
-        $kind = $employee->shift === Attendance::NightShift ? Attendance::NightShift : Attendance::DayShift;
-        $punches = $this->shiftPunches((string) $employee->device_code, Carbon::parse($date), $kind);
+        $kind ??= $employee->shift === Attendance::NightShift ? Attendance::NightShift : Attendance::DayShift;
+        $sessions = $this->sessions((string) $employee->device_code, Carbon::parse($date), $kind);
         $day = Attendance::forDay($employee->id, $date);
 
-        if ($punches->isEmpty()) {
+        if ($sessions === []) {
             // e.g. the next morning's punch turned out to close an overnight stay, not open a new day.
             if ($day->exists && $day->source === 'device') {
                 $day->delete();
@@ -203,8 +210,8 @@ class DeviceAttendance
             return;
         }
 
-        $in = $punches->first();
-        $out = $punches->count() > 1 ? $punches->last() : null;
+        $in = $sessions[0][0];
+        $out = end($sessions)[1];
 
         // A day saved by hand keeps what was entered; punches only fill an In or Out left empty (e.g. the
         // clock-out arriving after the sheet was saved), and overtime follows a newly filled Out.
@@ -212,12 +219,15 @@ class DeviceAttendance
             if (! $day->isPresent()) {
                 return;
             }
-            $fillOut = blank($day->check_out) && $out !== null;
+            $punches = $this->dayPunches((string) $employee->device_code, Carbon::parse($date), $kind);
+            $first = $punches->first();
+            $last = $punches->count() > 1 ? $punches->last() : null;
+            $fillOut = blank($day->check_out) && $last !== null;
             $day->fill(array_filter([
-                'check_in' => blank($day->check_in) ? $in->format('H:i') : null,
-                'check_out' => $fillOut ? $out->format('H:i') : null,
+                'check_in' => blank($day->check_in) ? $first->format('H:i') : null,
+                'check_out' => $fillOut ? $last->format('H:i') : null,
                 'overtime_minutes' => $fillOut && ! $day->overtime_minutes
-                    ? Attendance::overtimeFor($date, $day->check_in ?: $in->format('H:i'), $out->format('H:i'), $day->shiftKind()) : null,
+                    ? Attendance::overtimeFor($date, $day->check_in ?: $first->format('H:i'), $last->format('H:i'), $day->shiftKind()) : null,
             ], fn ($v) => $v !== null));
             if ($day->isDirty()) {
                 $day->save();
@@ -226,56 +236,160 @@ class DeviceAttendance
             return;
         }
 
+        $asTimes = array_map(fn (array $s) => static::asTimes($s[0], $s[1]), $sessions);
         $day->fill([
             'status' => AttendanceStatus::Present,
             'shift' => $kind,
-            'check_in' => $in->format('H:i'),
+            'check_in' => $in?->format('H:i'),
             'check_out' => $out?->format('H:i'),
-            'overtime_minutes' => $out ? Attendance::overtimeFor($date, $in->format('H:i'), $out->format('H:i'), $kind) : 0,
+            'sessions' => $asTimes,
+            'overtime_minutes' => Attendance::overtimeForSessions($date, $asTimes, $kind, $this->comesNextDay((string) $employee->device_code, Carbon::parse($date), $kind)),
             'source' => 'device',
         ])->save();
     }
 
     /**
-     * The punches that belong to one shift day.
+     * The sittings of one shift day, each [in, out], with null for a punch that is missing.
      *
-     * Night shift: from noon that day to noon the next (in at 9 PM, out at 5 AM).
-     * Day shift: that day's punches. A morning punch the next day closes the day instead of opening a new one
-     * when it is that day's only punch (the person went home after it) and the day before was left open (an odd
-     * number of punches): in at 9 AM, out at 9 AM the next morning.
+     * A shift day's punches run from 8 AM to 8 AM for the day shift and 8 PM to 8 PM for the night shift, so
+     * working past midnight stays on the day it began. A second press within two minutes is the same punch. A
+     * clock-in up to 2 hours before the shift (7:45 AM) opens that day when the day before already has its
+     * clock-out. A punch the next morning is that day's clock-in, never a 24-hour clock-out: the day before is left
+     * with no clock-out for the manager to enter. With one punch short, a first punch after the middle of the shift
+     * is a clock-out with no clock-in; otherwise the last punch is a clock-in with no clock-out. One extra punch
+     * among several is left out from between the first and the last.
      *
-     * @return Collection<int, Carbon>
+     * @return list<array{0: ?Carbon, 1: ?Carbon}>
      */
-    private function shiftPunches(string $pin, Carbon $day, string $kind): Collection
+    public function sessions(string $pin, Carbon $day, string $kind): array
     {
-        $between = fn (Carbon $from, Carbon $to) => DevicePunch::query()->where('pin', $pin)
-            ->whereBetween('punched_at', [$from->format('Y-m-d H:i:s'), $to->format('Y-m-d H:i:s')])
-            ->orderBy('punched_at')->pluck('punched_at');
+        $punches = $this->dayPunches($pin, $day, $kind)->all();
+        [$start, $end] = Attendance::shift($kind);
 
-        if ($kind === Attendance::NightShift) {
-            return $between($day->copy()->setTime(12, 0), $day->copy()->addDay()->setTime(11, 59, 59));
+        $first = [];
+        $last = [];
+        if (count($punches) === 1) {
+            $middle = $day->copy()->startOfDay()->addMinutes(intdiv($start + $end, 2));
+            if ($punches[0]->gte($middle)) {
+                $first = [[null, array_shift($punches)]];
+            } else {
+                $last = [[array_pop($punches), null]];
+            }
+        } elseif (count($punches) % 2 === 1) {
+            // One extra punch among several (e.g. pressed again at lunch): the first In and last Out stay, and the
+            // punch left out is the one between them that leaves the most time worked.
+            $worked = function (array $list): int {
+                $total = 0;
+                foreach (array_chunk($list, 2) as [$in, $out]) {
+                    $total += (int) $in->diffInSeconds($out);
+                }
+
+                return $total;
+            };
+            $best = null;
+            for ($skip = 1; $skip < count($punches) - 1; $skip++) {
+                $list = array_values(array_diff_key($punches, [$skip => true]));
+                if ($best === null || $worked($list) > $worked($best)) {
+                    $best = $list;
+                }
+            }
+            $punches = $best;
         }
 
-        $own = $between($day->copy()->startOfDay(), $day->copy()->endOfDay());
-        if ($this->stayedOver($between, $day->copy()->subDay())) {
-            $own = $own->slice(1)->values();
-        }
-        if ($this->stayedOver($between, $day)) {
-            $own->push($between($day->copy()->addDay()->startOfDay(), $day->copy()->addDay()->setTime(11, 59, 59))->first());
-        }
-
-        return $own->values();
+        return array_merge($first, array_map(fn (array $pair) => [$pair[0], $pair[1]], array_chunk($punches, 2)), $last);
     }
 
     /**
-     * Whether a day-shift day was left open and closed by the next morning's only punch.
+     * One sitting as times: [in, out], with a third number when the Out is a whole day or more later than the
+     * clock shows (in at 9:04 AM Sunday, out at 9:05 AM Monday).
+     *
+     * @return array{0: ?string, 1: ?string, 2?: int}
      */
-    private function stayedOver(\Closure $between, Carbon $day): bool
+    public static function asTimes(?Carbon $in, ?Carbon $out): array
     {
-        $own = $between($day->copy()->startOfDay(), $day->copy()->endOfDay());
-        $next = $between($day->copy()->addDay()->startOfDay(), $day->copy()->addDay()->endOfDay());
+        $times = [$in?->format('H:i'), $out?->format('H:i')];
+        if ($in && $out) {
+            $days = (int) $in->copy()->startOfDay()->diffInDays($out->copy()->startOfDay());
+            $extra = $days - ($out->format('H:i') <= $in->format('H:i') ? 1 : 0);
+            if ($extra > 0) {
+                $times[] = $extra;
+            }
+        }
 
-        return $own->count() % 2 === 1 && $next->count() === 1 && $next->first()->hour < 12;
+        return $times;
+    }
+
+    /**
+     * Whether the person came in for the next shift (by 3 hours after it starts): only then do the hours slept
+     * before it count.
+     */
+    public function comesNextDay(string $pin, Carbon $day, string $kind): bool
+    {
+        [$start] = Attendance::shift($kind);
+        $next = $day->copy()->addDay();
+        $first = $this->dayPunches($pin, $next, $kind)->first();
+
+        return $first !== null && $first->lte($next->copy()->startOfDay()->addMinutes($start + 180));
+    }
+
+    /**
+     * @return Collection<int, Carbon>
+     */
+    private function dayPunches(string $pin, Carbon $day, string $kind): Collection
+    {
+        [$start, , $lateGrace] = Attendance::shift($kind);
+        $window = fn (Carbon $d) => $this->windowPunches($pin, $d, $kind);
+        $odd = fn (Collection $punches) => $punches->count() % 2 === 1;
+        $startOf = fn (Carbon $d) => $d->copy()->startOfDay()->addMinutes($start);
+        // After a 24-hour duty (every 15 days on the Sunday the shifts swap, the day staff work the day and the
+        // night and go home the next morning), the next morning's punch is the clock-out: the day before is one
+        // punch short, the punch is by the shift start, and nothing follows it for 10 hours. Otherwise it is that
+        // day's clock-in and the day before is left with no clock-out.
+        $closesDayBefore = function (Carbon $d) use ($window, $odd, $startOf, $lateGrace, $pin): bool {
+            $first = $window($d)->first();
+            if (! $first || ! $odd($window($d->copy()->subDay())) || $first->gt($startOf($d)->addMinutes($lateGrace))) {
+                return false;
+            }
+            $after = DevicePunch::query()->where('pin', $pin)->where('punched_at', '>', $first->copy()->addMinutes(2)->format('Y-m-d H:i:s'))
+                ->orderBy('punched_at')->value('punched_at');
+
+            return $after === null || $first->diffInMinutes(Carbon::parse($after)) >= 600;
+        };
+        // An early clock-in, up to 2 hours before the next shift, opens the next day when both days are one
+        // punch short (in at 7:45 AM for 9 AM, or 7:30 PM for 9 PM). A 5 AM punch is an overnight clock-out.
+        $opensNextDay = fn (Carbon $d) => $odd($window($d)) && $odd($window($d->copy()->addDay()))
+            && $window($d)->last()->gte($startOf($d->copy()->addDay())->subMinutes(120));
+
+        $yesterday = $day->copy()->subDay();
+        $own = $window($day)->values();
+        if ($closesDayBefore($day)) {
+            $own = $own->slice(1)->values();
+        }
+        if ($opensNextDay($day) && $own->isNotEmpty()) {
+            $own = $own->slice(0, -1)->values();
+        }
+        if ($opensNextDay($yesterday)) {
+            $own->prepend($window($yesterday)->last());
+        }
+        if ($closesDayBefore($day->copy()->addDay())) {
+            $own->push($window($day->copy()->addDay())->first());
+        }
+
+        return $own->sort()->values();
+    }
+
+    /**
+     * @return Collection<int, Carbon>
+     */
+    private function windowPunches(string $pin, Carbon $day, string $kind): Collection
+    {
+        [$start] = Attendance::shift($kind);
+        $from = $day->copy()->startOfDay()->addMinutes($start - self::WindowLead[$kind]);
+
+        return DevicePunch::query()->where('pin', $pin)
+            ->whereBetween('punched_at', [$from->format('Y-m-d H:i:s'), $from->copy()->addDay()->subSecond()->format('Y-m-d H:i:s')])
+            ->orderBy('punched_at')->pluck('punched_at')
+            ->reduce(fn (Collection $kept, Carbon $at) => $kept->isNotEmpty() && $kept->last()->diffInSeconds($at) < 120 ? $kept : $kept->push($at), collect());
     }
 
     /**

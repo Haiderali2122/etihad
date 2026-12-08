@@ -22,7 +22,7 @@ class BookFormat extends Model
     protected function casts(): array
     {
         return [
-            'forms' => 'decimal:2',
+            'forms' => 'decimal:3',
             'pages' => 'integer',
             'folding_rate' => 'decimal:2',
             'binding_rate' => 'decimal:2',
@@ -63,6 +63,6 @@ class BookFormat extends Model
 
     public function formsLabel(): string
     {
-        return rtrim(rtrim(number_format((float) $this->forms, 2), '0'), '.');
+        return rtrim(rtrim(number_format((float) $this->forms, 3), '0'), '.');
     }
 }

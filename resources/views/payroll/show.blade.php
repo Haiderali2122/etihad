@@ -37,10 +37,10 @@
     @endif
 
     <div class="grid g4">
-        <x-kpi icon="wallet" :label="__('Salaries')">Rs {{ number_format($totals['salary']) }}</x-kpi>
-        <x-kpi icon="clock" tone="good" :label="__('Overtime')">Rs {{ number_format($totals['overtime']) }}</x-kpi>
-        <x-kpi icon="down" tone="bad" :label="__('Advance salaries and loans')">Rs {{ number_format($totals['advances'] + $totals['loans']) }}</x-kpi>
-        <x-kpi icon="check" tone="warn" :label="__('Net to pay')" :foot="__('Rounded to the nearest Rs 10')">Rs {{ number_format($totals['net']) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'payroll', 'run' => $run, 'show' => 'salary'])" icon="wallet" :label="__('Salaries')">Rs {{ number_format($totals['salary']) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'payroll', 'run' => $run, 'show' => 'overtime'])" icon="clock" tone="good" :label="__('Overtime')">Rs {{ number_format($totals['overtime']) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'payroll', 'run' => $run, 'show' => 'deductions'])" icon="down" tone="bad" :label="__('Advance salaries and loans')">Rs {{ number_format($totals['advances'] + $totals['loans']) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'payroll', 'run' => $run, 'show' => 'net'])" icon="check" tone="warn" :label="__('Net to pay')" :foot="__('Rounded to the nearest Rs 10')">Rs {{ number_format($totals['net']) }}</x-kpi>
     </div>
 
     <form method="POST" action="{{ route('payroll.lines.update', $run) }}" class="card" id="linesForm">
@@ -65,27 +65,28 @@
         <div class="tbl-wrap"><table class="pay-grid">
             <thead><tr>
                 <th>{{ __('Employee') }}</th><th class="r">{{ __('Salary') }}</th><th class="r">{{ __('Per day') }}</th><th class="r">{{ __('Days paid') }}</th>
-                <th class="r">{{ __('Earned') }}</th><th class="r">{{ __('Overtime') }}</th><th class="r">{{ __('Bonus') }}</th>
-                <th class="r">{{ __('Advance salary') }}</th><th class="r">{{ __('Loan') }}</th><th class="r">{{ __('Other') }}</th>
+                <th class="r">{{ __('Earned') }}</th><th class="r" style="background:var(--bad-bg);color:var(--bad)">{{ __('Late') }}<div class="meta">{{ __('Missed punches · days absent for it') }}</div></th><th class="r" style="background:var(--good-bg);color:var(--good)">{{ __('Overtime') }}</th>
+                <th class="r">{{ __('Advance salary') }}</th><th class="r">{{ __('Loan') }}</th>
                 <th class="r">{{ __('Remaining salary') }}</th><th class="r">{{ __('Already taken') }}</th><th class="r">{{ __('Give now') }}</th><th></th>
             </tr></thead>
             <tbody>
             @forelse ($lines as $line)
-                <tr data-pay-row data-net="{{ $line->net_pay }}" @if ($line->employee?->is_foreman) data-foreman="{{ $line->employee_id }}" @elseif ($line->employee?->foreman_id) data-team="{{ $line->employee->foreman_id }}" @endif>
+                <tr data-pay-row data-line="{{ $line->id }}" data-net="{{ $line->net_pay }}" data-rate="{{ $line->dailyRate() }}" data-base="{{ $line->gross() + $line->lateDeduction() - $line->deductions() }}" @if ($line->employee?->is_foreman) data-foreman="{{ $line->employee_id }}" @elseif ($line->employee?->foreman_id) data-team="{{ $line->employee->foreman_id }}" @endif>
                     <td><b>{{ $line->employee->localName() }}</b><div class="meta">{{ $line->employee->code }} · {{ $line->employee->is_foreman ? __('Foreman') : ($line->employee->foreman ? __('Under :name', ['name' => $line->employee->foreman->name]) : __('Rs :n/day', ['n' => number_format($line->dailyRate())])) }}</div>
                         @if ($editable)<input class="select" type="text" name="lines[{{ $line->id }}][note]" value="{{ old("lines.{$line->id}.note", $line->note) }}" placeholder="{{ __('Note') }}"  aria-label="{{ __('Note') }}">@elseif ($line->note)<div class="meta">{{ $line->note }}</div>@endif
                     </td>
                     <td class="r num">{{ number_format($line->monthly_salary) }}</td>
-                    @php $daysPaid = $line->present_days + (($rules['unmarked_as'] ?? 'present') === 'absent' ? 0 : $line->unmarked_days); @endphp
+                    @php $daysPaid = $line->dailyRate() > 0 ? round(($line->monthly_salary - $line->absence_deduction) / $line->dailyRate()) : 0; @endphp
                     <td class="r num">{{ number_format($line->dailyRate()) }}<div class="meta">{{ __(':s ÷ :d days', ['s' => number_format($line->monthly_salary), 'd' => $line->days_in_month]) }}</div></td>
-                    <td class="r num"><b>{{ \App\Models\InventoryItem::qty($daysPaid) }}</b><div class="meta">{{ __(':p present', ['p' => \App\Models\InventoryItem::qty($line->present_days)]) }} · {{ __(':l leave, :o off', ['l' => \App\Models\InventoryItem::qty($line->leave_days), 'o' => \App\Models\InventoryItem::qty($line->off_days)]) }}@if ($line->unmarked_days) · <span style="color:var(--warn)">{{ __(':n unmarked', ['n' => $line->unmarked_days]) }}</span>@endif</div></td>
+                    <td class="r num"><b>{{ \App\Models\InventoryItem::qty($daysPaid) }}</b><div class="meta">{{ __('incl. Sundays') }} · {{ __(':p present', ['p' => \App\Models\InventoryItem::qty($line->present_days)]) }} · {{ __(':l leave, :o off', ['l' => \App\Models\InventoryItem::qty($line->leave_days), 'o' => \App\Models\InventoryItem::qty($line->off_days)]) }}@if ($line->unmarked_days) · <span style="color:var(--warn)">{{ __(':n unmarked', ['n' => $line->unmarked_days]) }}</span>@endif</div></td>
                     <td class="r num"><b>{{ number_format($line->monthly_salary - $line->absence_deduction) }}</b><div class="meta">{{ __(':a absent', ['a' => \App\Models\InventoryItem::qty($line->absent_days)]) }}</div></td>
-                    <td class="r num">+{{ number_format($line->overtime_amount) }}<div class="meta">{{ \App\Models\InventoryItem::qty($line->overtime_hours) }} h</div></td>
-                    <td class="r">@if ($editable)<input class="select pay-in" type="number" min="0" step="10" name="lines[{{ $line->id }}][bonus]" value="{{ old("lines.{$line->id}.bonus", $line->bonus) }}"  aria-label="{{ __('Bonus') }}">@else<span class="num">{{ number_format($line->bonus) }}</span>@endif</td>
+                    <td class="r num" style="white-space:nowrap" @style(['background:var(--bad-bg)' => $line->late_minutes > 0 || $line->missing_punches > 0])><b @style(['color:var(--bad)' => $line->late_minutes > 0])>{{ \App\Models\Attendance::hm($line->late_minutes) }}</b>@if ($line->missing_punches)<div class="meta" style="color:var(--warn)">{{ trans_choice(':count missed punch|:count missed punches', $line->missing_punches) }}</div>@endif
+                        @if ($editable)<div><input class="select pay-in" type="number" min="0" max="31" step="0.5" name="lines[{{ $line->id }}][late_absent_days]" value="{{ old("lines.{$line->id}.late_absent_days", $line->late_absent_days ?: '') }}" placeholder="0" style="width:70px" data-late-days aria-label="{{ __('Days absent for late: :name', ['name' => $line->employee->name]) }}"></div>@elseif ($line->late_absent_days)<div class="meta">{{ __(':n days absent', ['n' => \App\Models\InventoryItem::qty($line->late_absent_days)]) }}</div>@endif
+                        <div class="meta" data-late-amount>@if ($line->lateDeduction())−{{ number_format($line->lateDeduction()) }}@endif</div></td>
+                    <td class="r num" @style(['background:var(--good-bg)' => $line->overtime_amount > 0])><b @style(['color:var(--good)' => $line->overtime_amount > 0])>+{{ number_format($line->overtime_amount) }}</b><div class="meta">{{ \App\Models\InventoryItem::qty($line->overtime_hours) }} h</div></td>
                     <td class="r num">−{{ number_format($line->advances_deducted) }}</td>
                     <td class="r">@if ($editable)<input class="select pay-in" type="number" min="0" step="10" name="lines[{{ $line->id }}][loan_deducted]" value="{{ old("lines.{$line->id}.loan_deducted", $line->loan_deducted) }}"  aria-label="{{ __('Loan instalment') }}">@else<span class="num">−{{ number_format($line->loan_deducted) }}</span>@endif</td>
-                    <td class="r">@if ($editable)<input class="select pay-in" type="number" min="0" step="10" name="lines[{{ $line->id }}][other_deduction]" value="{{ old("lines.{$line->id}.other_deduction", $line->other_deduction) }}"  aria-label="{{ __('Other deduction') }}">@else<span class="num">−{{ number_format($line->other_deduction) }}</span>@endif</td>
-                    <td class="r num"><b @style(['color:var(--bad)' => $line->net_pay < 0])>Rs {{ number_format($line->net_pay) }}</b></td>
+                    <td class="r num"><b @style(['color:var(--bad)' => $line->net_pay < 0]) data-net-cell>Rs {{ number_format($line->net_pay) }}</b></td>
                     <td class="r">
                         @if ($line->employee?->is_foreman)
                             <span class="num" data-kept>{{ number_format($line->taken_from_foreman) }}</span><div class="meta">{{ __('kept of the cash') }}</div>
@@ -104,16 +105,15 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="14"><div class="empty"><b>{{ __('No staff on the books this month') }}</b></div></td></tr>
+                <tr><td colspan="13"><div class="empty"><b>{{ __('No staff on the books this month') }}</b></div></td></tr>
             @endforelse
             </tbody>
             @if ($lines->isNotEmpty())
                 <tfoot><tr>
                     <td>{{ __('Total') }}</td><td class="r num">{{ number_format($totals['salary']) }}</td><td></td><td></td>
-                    <td class="r num">{{ number_format($totals['salary'] - $totals['absence']) }}</td><td class="r num">+{{ number_format($totals['overtime']) }}</td>
-                    <td class="r num">{{ number_format($lines->sum('bonus')) }}</td><td class="r num">−{{ number_format($totals['advances']) }}</td>
-                    <td class="r num">−{{ number_format($totals['loans']) }}</td><td class="r num">−{{ number_format($lines->sum('other_deduction')) }}</td>
-                    <td class="r num">Rs {{ number_format($totals['net']) }}</td><td class="r num">−{{ number_format($totals['taken']) }}</td><td class="r num"><b id="giveTotal">Rs {{ number_format($totals['net'] - $totals['taken']) }}</b></td><td></td>
+                    <td class="r num">{{ number_format($totals['salary'] - $totals['absence']) }}</td><td class="r num">{{ \App\Models\Attendance::hm((int) $lines->sum('late_minutes')) }}<div class="meta" id="lateTotal">@if ($totals['late'])−{{ number_format($totals['late']) }}@endif</div></td><td class="r num"><b style="color:var(--good)">+{{ number_format($totals['overtime']) }}</b></td><td class="r num">−{{ number_format($totals['advances']) }}</td>
+                    <td class="r num">−{{ number_format($totals['loans']) }}</td>
+                    <td class="r num" id="netTotal">Rs {{ number_format($totals['net']) }}</td><td class="r num">−{{ number_format($totals['taken']) }}</td><td class="r num"><b id="giveTotal">Rs {{ number_format($totals['net'] - $totals['taken']) }}</b></td><td></td>
                 </tr></tfoot>
             @endif
         </table></div>
@@ -130,8 +130,20 @@
                         const kept = {};
                         document.querySelectorAll('[data-cash]').forEach(c => { kept[c.dataset.cash] = val(c); });
                         rows.filter(r => r.dataset.team).forEach(r => { if (r.dataset.team in kept) { kept[r.dataset.team] -= val(r.querySelector('[data-taken]')); } });
-                        let total = 0;
+                        let total = 0, netTotal = 0, lateTotal = 0;
+                        const round10 = n => Math.round(n / 10) * 10;
                         rows.forEach(r => {
+                            // Days marked absent for late come off at the day's rate; the net follows straight away.
+                            const days = r.querySelector('[data-late-days]');
+                            if (days) {
+                                const cut = round10((+r.dataset.rate || 0) * val(days));
+                                r.dataset.net = round10((+r.dataset.base || 0) - cut);
+                                r.querySelector('[data-late-amount]').textContent = cut ? '−' + cut.toLocaleString('en-PK') : '';
+                                const cell = r.querySelector('[data-net-cell]');
+                                cell.textContent = fmt(+r.dataset.net); cell.style.color = +r.dataset.net < 0 ? 'var(--bad)' : '';
+                                lateTotal += cut;
+                            }
+                            netTotal += +r.dataset.net || 0;
                             let took = val(r.querySelector('[data-taken]'));
                             if (r.dataset.foreman) { took = Math.max(0, kept[r.dataset.foreman] || 0); r.querySelector('[data-kept]').textContent = took.toLocaleString('en-PK'); }
                             const give = (+r.dataset.net || 0) - took;
@@ -140,6 +152,8 @@
                             total += give;
                         });
                         const t = document.getElementById('giveTotal'); if (t) { t.textContent = fmt(total); }
+                        const n = document.getElementById('netTotal'); if (n) { n.textContent = fmt(netTotal); }
+                        const l = document.getElementById('lateTotal'); if (l) { l.textContent = lateTotal ? '−' + lateTotal.toLocaleString('en-PK') : ''; }
                     };
                     document.addEventListener('input', e => { if (e.target.closest('form')) { refresh(); } });
                     // The sheet saves itself once something is typed (on leaving the box, or after a short pause).

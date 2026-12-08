@@ -185,4 +185,33 @@ class YounusKhataTest extends TestCase
         $this->actingAs($owner)->get(route('rim-loadings.index'))->assertSee(route('rim-loadings.receipt', ['week' => $week, 'kind' => 'week']))
             ->assertSee('class="week-split"', false)->assertSee('Work by week');
     }
+
+    public function test_a_line_without_a_work_order_can_be_edited_like_it_was_entered(): void
+    {
+        $owner = User::factory()->owner()->create();
+        $this->line($owner, ['work_type' => 'Gari bahir press', 'details' => 'Aik gari Muhammadi mill se', 'quantity' => 11, 'rate' => 14000])->assertSessionHasNoErrors();
+        $line = RimLoading::query()->sole();
+        $this->assertNull($line->work_order_id);
+
+        $this->actingAs($owner)->get(route('rim-loadings.edit', $line))->assertOk()
+            ->assertSee('value="Gari bahir press"', false)->assertSee('Aik gari Muhammadi mill se')->assertSee('value="11"', false);
+
+        $order = $this->approved(['stage' => WorkOrderStage::Printing]);
+        $this->actingAs($owner)->put(route('rim-loadings.update', $line), [
+            'work_type' => 'Gari bahir press', 'details' => 'Do gari', 'work_order' => $order->number, 'quantity' => 2, 'unit' => 'trips', 'rate' => 14000,
+            'loaded_on' => today()->toDateString(), 'note' => 'corrected',
+        ])->assertSessionHasNoErrors()->assertRedirect();
+
+        $line->refresh();
+        $this->assertSame(28000, $line->amount);
+        $this->assertSame('trips', $line->unit);
+        $this->assertSame('Do gari', $line->details);
+        $this->assertSame($order->id, $line->work_order_id);
+        $this->assertSame(RimMove::Other, $line->kind);
+        $this->assertSame('Gari bahir press', $line->workLabel());
+
+        $this->actingAs($owner)->put(route('rim-loadings.update', $line), ['work_order' => 'WO-99999', 'quantity' => 2, 'rate' => 1, 'loaded_on' => today()->toDateString()])
+            ->assertSessionHasErrors('work_order');
+        $this->actingAs($owner)->get(route('rim-loadings.edit', $line))->assertOk()->assertSee($order->number);
+    }
 }

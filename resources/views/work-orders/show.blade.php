@@ -16,7 +16,7 @@
     $jobsOf = fn (ContractorJobKind $k) => $order->contractorJobs->where('kind', $k)->values();
 @endphp
 <x-layouts.app :title="$order->number">
-    <x-page-head :title="$order->number.' · '.$order->bookName()" :subtitle="__(':copies copies · :forms forms · :where', ['copies' => number_format($order->copies), 'forms' => $qty($order->forms), 'where' => $order->printedAt()])">
+    <x-page-head :title="$order->number.' · '.$order->bookName()" :subtitle="__(':copies copies · :forms forms · :where', ['copies' => number_format($order->copies), 'forms' => \App\Models\InventoryItem::qty($order->forms, 3), 'where' => $order->printedAt()])">
         <x-slot:actions>
             <x-badge :tone="$order->status->value === 'rejected' ? 'bad' : $order->stage->tone()">{{ $order->status->value === 'rejected' ? __('Sent back') : $order->stage->label() }}</x-badge>
             <a class="btn" href="{{ route('work-orders.index') }}">{{ __('Back') }}</a>
@@ -133,10 +133,10 @@
     </div>
 
     <div class="grid g4">
-        <x-kpi icon="paper" :label="__('Paper')" :foot="$order->paperType->label().' · '.$order->party->name">{{ number_format($order->rims_needed) }}<small>{{ __('rims') }}</small></x-kpi>
-        <x-kpi icon="truck" :label="__('Younus ka khata')" :foot="__('Rs :n unpaid', ['n' => number_format($younus->whereNull('paid_on')->sum('amount'))])">Rs {{ number_format($younus->sum('amount')) }}</x-kpi>
-        <x-kpi icon="fold" :label="__('Folding & binding')" :foot="trans_choice(':count job|:count jobs', $order->contractorJobs->count())">Rs {{ number_format($order->contractorJobs->sum('amount')) }}</x-kpi>
-        <x-kpi icon="truck" tone="good" :label="__('Dispatched')" :foot="__('of :n copies', ['n' => number_format($order->copies)])">{{ number_format($dispatched) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'order-paper', 'order' => $order->id])" icon="paper" :label="__('Paper')" :foot="$order->paperType->label().' · '.$order->party->name">{{ number_format($order->rims_needed) }}<small>{{ __('rims') }}</small></x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'order-younus', 'order' => $order->id])" icon="truck" :label="__('Younus ka khata')" :foot="__('Rs :n unpaid', ['n' => number_format($younus->whereNull('paid_on')->sum('amount'))])">Rs {{ number_format($younus->sum('amount')) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'order-contractors', 'order' => $order->id])" icon="fold" :label="__('Folding & binding')" :foot="trans_choice(':count job|:count jobs', $order->contractorJobs->count())">Rs {{ number_format($order->contractorJobs->sum('amount')) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'order-dispatched', 'order' => $order->id])" icon="truck" tone="good" :label="__('Dispatched')" :foot="__('of :n copies', ['n' => number_format($order->copies)])">{{ number_format($dispatched) }}</x-kpi>
     </div>
 
     {{-- Everything else, folded away: open a line to see it --}}

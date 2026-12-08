@@ -271,7 +271,7 @@ class WorkOrdersBooksPlatesE2ETest extends TestCase
         $this->assertSame(ApprovalStatus::Approved, $order->status);
         $this->assertSame(WorkOrderStage::Printing, $order->stage);
         $this->assertSame(371, $order->rims_needed);
-        $this->assertSame('10.00', $order->forms);
+        $this->assertSame('10.000', $order->forms);
         $this->assertNotNull($order->paper_issue_id);
         $this->assertSame(629, $this->stock());
         $this->assertSame(0, app(ApprovalController::class)->pendingItems()->whereIn('type', ['work-order', 'paper-issue'])->count());
@@ -620,8 +620,8 @@ class WorkOrdersBooksPlatesE2ETest extends TestCase
             ],
         ])->assertRedirect(route('books.show', $book))->assertSessionHasNoErrors();
         $this->assertSame(['Large', 'Pocket', 'Workbook'], $book->refresh()->formats->pluck('name')->all());
-        $this->assertSame('13.00', $standard->refresh()->forms);
-        $this->assertSame('6.00', WorkOrder::query()->sole()->bookFormat->forms);
+        $this->assertSame('13.000', $standard->refresh()->forms);
+        $this->assertSame('6.000', WorkOrder::query()->sole()->bookFormat->forms);
 
         // Deactivating hides the book from the order form.
         $this->put(route('books.update', $book), ['name' => 'Mathematics Class 7', 'is_active' => 0, 'formats' => [
@@ -638,7 +638,7 @@ class WorkOrdersBooksPlatesE2ETest extends TestCase
         $this->post(route('books.store'), ['name' => 'X'])->assertSessionHasErrors(['formats' => 'Add at least one format.']);
         $this->post(route('books.store'), ['name' => '', 'formats' => [['name' => 'A', 'forms' => 1]]])->assertSessionHasErrors('name');
         $this->post(route('books.store'), ['name' => 'Urdu Reader Class 5', 'formats' => [['name' => 'A', 'forms' => 1]]])->assertSessionHasErrors('name');
-        $this->post(route('books.store'), ['name' => 'X', 'formats' => [['name' => 'A', 'forms' => 0.001]]])->assertSessionHasErrors('formats.0.forms');
+        $this->post(route('books.store'), ['name' => 'X', 'formats' => [['name' => 'A', 'forms' => 0.0005]]])->assertSessionHasErrors('formats.0.forms');
         $this->post(route('books.store'), ['name' => 'X', 'formats' => [['name' => 'A', 'forms' => 1000]]])->assertSessionHasErrors('formats.0.forms');
         $this->post(route('books.store'), ['name' => 'X', 'formats' => [['name' => 'A', 'forms' => 1], ['name' => 'A', 'forms' => 2]]])->assertSessionHasErrors('formats.1.name');
         $this->post(route('books.store'), ['name' => 'X', 'formats' => [['name' => 'A', 'forms' => 1, 'folding_rate' => -1]]])->assertSessionHasErrors('formats.0.folding_rate');
@@ -737,6 +737,6 @@ class WorkOrdersBooksPlatesE2ETest extends TestCase
         $order = WorkOrder::query()->sole();
 
         $this->flushSession()->get(route('plate-jobs.create', ['order' => $order->id]))->assertOk()
-            ->assertSee('value="'.$order->bookName().'"', false)->assertSee('For work order '.$order->number);
+            ->assertSee('<b>'.e($order->bookName()).'</b>', false)->assertSee('For work order '.$order->number);
     }
 }

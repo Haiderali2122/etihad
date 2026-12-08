@@ -38,6 +38,7 @@ use App\Http\Controllers\PartyController;
 use App\Http\Controllers\PayrollRunController;
 use App\Http\Controllers\PlateJobController;
 use App\Http\Controllers\PlatePurchaseController;
+use App\Http\Controllers\PressReturnController;
 use App\Http\Controllers\ProcessorController;
 use App\Http\Controllers\ProcessorPaymentController;
 use App\Http\Controllers\PurchaseController;
@@ -49,6 +50,7 @@ use App\Http\Controllers\RoleController;
 use App\Http\Controllers\SalaryAdvanceController;
 use App\Http\Controllers\SaleController;
 use App\Http\Controllers\SettingController;
+use App\Http\Controllers\StatDetailController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\WasteEntryController;
 use App\Http\Controllers\WorkOrderController;
@@ -68,6 +70,8 @@ Route::middleware('auth')->group(function () {
     Route::post('logout', [LoginController::class, 'destroy'])->name('logout');
 
     Route::get('/', DashboardController::class)->name('dashboard');
+    // The records behind a stat card; each card's own permission is checked in the controller.
+    Route::get('details/{stat}', StatDetailController::class)->name('details.show');
 
     Route::get('paper', [PaperStockController::class, 'index'])->middleware('can:paper.view')->name('paper.index');
     Route::resource('paper-receipts', PaperReceiptController::class)->only(['create', 'store', 'show', 'edit', 'update'])
@@ -76,6 +80,8 @@ Route::middleware('auth')->group(function () {
     Route::resource('paper-issues', PaperIssueController::class)->only(['create', 'store'])->middleware('can:paper.issue');
     Route::patch('paper-issues/{paperIssue}/settle', [PaperIssueController::class, 'settle'])->middleware('can:paper.issue')->name('paper-issues.settle');
     Route::patch('paper-loans/{paperLoan}/settle', [PaperIssueController::class, 'settleLoan'])->middleware('can:paper.issue')->name('paper-loans.settle');
+    Route::get('paper/press', [PressReturnController::class, 'show'])->middleware('can:paper.view')->name('paper-presses.show');
+    Route::post('paper/press/returns', [PressReturnController::class, 'store'])->middleware('can:paper.issue')->name('paper-presses.returns.store');
     Route::resource('godowns', GodownController::class)->except('show')->middleware('can:godowns.manage');
     Route::resource('paper-types', PaperTypeController::class)->except(['show', 'destroy'])->middleware('can:paper.types');
 

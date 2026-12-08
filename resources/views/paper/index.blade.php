@@ -9,10 +9,10 @@
     </x-page-head>
 
     <div class="grid g4">
-        <x-kpi icon="paper" :label="__('Total balance')" :foot="__('1 rim = 500 sheets')">{{ number_format($balances->where('paper_type.unit', 'rims')->sum('balance')) }}<small>{{ __('rims') }}</small></x-kpi>
-        <x-kpi icon="truck" tone="good" :label="__('Received this week')" :foot="trans_choice(':count truck|:count trucks', $trucksThisWeek)">{{ number_format($receivedThisWeek) }}<small>{{ __('rims') }}</small></x-kpi>
-        <x-kpi icon="send" :label="__('Issued this week')" :foot="__('In-house, outsource and returns')">{{ number_format($issuedThisWeek) }}<small>{{ __('rims') }}</small></x-kpi>
-        <x-kpi icon="alert" tone="warn" :label="__('Below reorder level')" :foot="$lowStock->map(fn ($r) => $r['paper_type']->name)->join(', ') ?: __('All sizes above reorder level')">{{ $lowStock->count() }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'paper-stock', ...array_filter($filters)])" icon="paper" :label="__('Total balance')" :foot="__('1 rim = 500 sheets')">{{ number_format($balances->where('paper_type.unit', 'rims')->sum('balance')) }}<small>{{ __('rims') }}</small></x-kpi>
+        <x-kpi :href="route('details.show', 'paper-received-week')" icon="truck" tone="good" :label="__('Received this week')" :foot="trans_choice(':count truck|:count trucks', $trucksThisWeek)">{{ number_format($receivedThisWeek) }}<small>{{ __('rims') }}</small></x-kpi>
+        <x-kpi :href="route('details.show', 'paper-issued-week')" icon="send" :label="__('Issued this week')" :foot="__('In-house, outsource and returns')">{{ number_format($issuedThisWeek) }}<small>{{ __('rims') }}</small></x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'paper-balance', 'only' => 'low'])" icon="alert" tone="warn" :label="__('Below reorder level')" :foot="$lowStock->map(fn ($r) => $r['paper_type']->name)->join(', ') ?: __('All sizes above reorder level')">{{ $lowStock->count() }}</x-kpi>
     </div>
 
     <div class="card">
@@ -92,7 +92,7 @@
                         <td><div class="main">{{ $i->reference ?: '—' }}</div><div class="meta">{{ $i->book_name }}@if ($i->copies) · {{ __(':n copies', ['n' => number_format($i->copies)]) }}@endif</div></td>
                         <td>{{ $i->paperType->code }}<div class="meta">{{ $i->paperType->label() }}</div></td>
                         <td>{{ $i->party->name }}</td>
-                        <td>{{ $i->issued_to }}@if ($i->employee || $i->machine)<div class="meta">{{ collect([$i->machine?->code, $i->employee?->name])->filter()->implode(' · ') }}</div>@endif</td>
+                        <td>@if ($i->kind === \App\Enums\PaperIssueKind::Outsource)<a href="{{ route('paper-presses.show', ['press' => $i->issued_to]) }}"><b>{{ $i->issued_to }}</b></a>@else{{ $i->issued_to }}@endif @if ($i->employee || $i->machine)<div class="meta">{{ collect([$i->machine?->code, $i->employee?->name])->filter()->implode(' · ') }}</div>@endif</td>
                         <td class="r num"><b>{{ number_format($i->quantity) }}</b>@if ((float) $i->wastage_percent > 0)<div class="meta">{{ __('incl. :p% wastage', ['p' => rtrim(rtrim($i->wastage_percent, '0'), '.')]) }}</div>@endif</td>
                         <td><x-badge :tone="$i->status->tone()">{{ $i->status->label() }}</x-badge>@if ($i->review_note)<div class="meta">{{ $i->review_note }}</div>@endif</td>
                         <td>

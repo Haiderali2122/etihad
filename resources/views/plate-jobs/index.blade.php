@@ -19,10 +19,10 @@
     @endif
 
     <div class="grid g4">
-        <x-kpi icon="file" :label="__('Plate bills')" :foot="$who ?: __('All processors')">Rs {{ number_format($billed) }}</x-kpi>
-        <x-kpi icon="check" tone="good" :label="__('Paid on bills')">Rs {{ number_format($paid) }}</x-kpi>
-        <x-kpi icon="wallet" tone="warn" :label="__('Advance with processor')" :foot="__('Given, not used on a bill yet')">Rs {{ number_format($advance) }}</x-kpi>
-        <x-kpi icon="alert" :tone="$toPay > 0 ? 'bad' : 'good'" :label="__('Remaining to pay')" :foot="__('Bills less what was paid')">Rs {{ number_format($toPay) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'plate-bills', 'processor' => $processor?->id])" icon="file" :label="__('Plate bills')" :foot="$who ?: __('All processors')">Rs {{ number_format($billed) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'plate-bills', 'processor' => $processor?->id, 'show' => 'paid'])" icon="check" tone="good" :label="__('Paid on bills')">Rs {{ number_format($paid) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'plate-advance', 'processor' => $processor?->id])" icon="wallet" tone="warn" :label="__('Advance with processor')" :foot="__('Given, not used on a bill yet')">Rs {{ number_format($advance) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'plate-bills', 'processor' => $processor?->id, 'show' => 'due'])" icon="alert" :tone="$toPay > 0 ? 'bad' : 'good'" :label="__('Remaining to pay')" :foot="__('Bills less what was paid')">Rs {{ number_format($toPay) }}</x-kpi>
     </div>
 
     @can('plates.manage')
@@ -68,11 +68,13 @@
                                         @php
                                             $first = $jobsInGroup->first();
                                             $out = $jobsInGroup->sum(fn ($j) => $j->platesHeld());
+                                            $groupBooks = $jobsInGroup->pluck('book_name')->filter()->unique(fn ($b) => mb_strtolower(trim($b)))->join(', ');
                                             $label = collect([
                                                 $iso($first->processor->name),
+                                                $groupBooks !== '' ? __('Book').' '.$iso($groupBooks) : null,
                                                 __('Size').' '.$iso($first->plate_size ?: '—'),
                                                 __(':n plates still out', ['n' => $iso(number_format($out))]),
-                                            ])->join('  |  ');
+                                            ])->filter()->join('  |  ');
                                         @endphp
                                         <option value="{{ $key }}" data-out="{{ $out }}" @selected(old('group') === $key)>{{ $label }}</option>
                                     @endforeach
@@ -81,6 +83,9 @@
                             </div>
                             <x-field name="returned_plates" type="number" min="1" step="1" :label="__('Plates returned')" required />
                             <x-field name="returned_on" type="date" :label="__('Date')" :value="today()->toDateString()" :max="today()->toDateString()" required />
+                            {{-- Which book the plates were for is known once they come back. --}}
+                            <x-field name="book_name" :label="__('For which book')" list="bookList" maxlength="150" autocomplete="off" />
+                            <datalist id="bookList">@foreach ($books as $b)<option value="{{ $b }}">@endforeach</datalist>
                         </div>
                     @endif
                 </div>

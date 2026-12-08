@@ -8,6 +8,7 @@ use App\Models\Expense;
 use App\Models\InventoryCategory;
 use App\Models\InventoryItem;
 use App\Models\MaterialBill;
+use App\Models\Party;
 use App\Models\PlateJob;
 use App\Models\PlatePurchase;
 use App\Models\ProcessorPayment;
@@ -82,6 +83,59 @@ class BillPaymentsTest extends TestCase
         $this->actingAs($owner)->delete(route('records.destroy', ['material-bill', $bill->id]))->assertSessionHasNoErrors();
         $this->assertSame(0, Expense::query()->count());
         $this->assertSame(0, BillPayment::query()->count());
+    }
+
+    public function test_anything_bought_is_in_stock_before_it_is_paid_and_waits_on_the_unpaid_tab(): void
+    {
+        $owner = User::factory()->owner()->create();
+        $diesel = $this->category('Diesel');
+
+        // An unpaid Diesel bill: its litres are in stock straight away.
+        $this->actingAs($owner)->post(route('material-bills.store'), [
+            'inventory_category_id' => $diesel->id, 'spent_on' => today()->toDateString(),
+            'items' => [['item' => 'Diesel', 'quantity' => '370', 'rate' => '280'], ['item' => 'Matti ka tail', 'quantity' => '150', 'rate' => '200']],
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(370.0, $diesel->items()->where('name', 'Diesel')->sole()->balance());
+        $this->assertSame(150.0, $diesel->items()->where('name', 'Matti ka tail')->sole()->balance());
+
+        // An unpaid purchase in a new category: in stock, and the category gets a tab of its own.
+        $general = InventoryCategory::factory()->create(['name' => 'General', 'tracks_stock' => true, 'show_as_tab' => false]);
+        $item = InventoryItem::factory()->create(['name' => 'Kali seyahi', 'inventory_category_id' => $general->id, 'unit' => 'pcs']);
+        $this->actingAs($owner)->post(route('purchases.store'), [
+            'purchased_on' => today()->toDateString(), 'party_id' => Party::factory()->create(['name' => 'Ali Traders'])->id,
+            'inventory_item_id' => $item->id, 'quantity' => 65, 'rate' => 7500,
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(65.0, $item->fresh()->balance());
+        $this->assertTrue($general->fresh()->show_as_tab);
+
+        // The Unpaid tab comes first and lists both; the General tab shows the purchase.
+        $this->actingAs($owner)->get(route('inventory.index', ['tab' => 'unpaid']))->assertOk()
+            ->assertSeeInOrder(['Unpaid', 'Stock', 'Purchases'])->assertSee('Kali seyahi')->assertSee('Matti ka tail')
+            ->assertSee('Rs '.number_format(370 * 280 + 150 * 200 + 65 * 7500));
+        $this->actingAs($owner)->get(route('inventory.index', ['tab' => 'item-'.$item->id]))->assertOk()->assertSee('Kali seyahi')->assertSee('Ali Traders')
+            ->assertSee(route('purchases.create', ['item' => $item->id]), false);
+        $this->actingAs($owner)->get(route('inventory.index'))->assertOk()->assertSee('<option value="'.$general->id.'"', false);
+
+        // Only Diesel, Glue, Ink and Raddi are in the sidebar, each a tab for its category; outside them each item is a
+        // tab of its own on the Inventory page, not its category.
+        $page = $this->actingAs($owner)->get(route('inventory.index', ['tab' => 'stock']))->getContent();
+        $this->assertSame(0, substr_count($page, 'tab=material-'.$general->id.'"'));
+        $this->assertSame(1, substr_count($page, 'tab=item-'.$item->id.'"'));
+        $this->assertSame(2, substr_count($page, 'tab=material-'.$diesel->id.'"'));
+        $this->assertStringContainsString('>Kali seyahi</a>', $page);
+
+        // A purchase entered twice by mistake is deleted from the item's tab, next to its receipt.
+        $this->actingAs($owner)->post(route('purchases.store'), [
+            'purchased_on' => today()->toDateString(), 'party_id' => Purchase::query()->first()->party_id,
+            'inventory_item_id' => $item->id, 'quantity' => 65, 'rate' => 7500,
+        ])->assertSessionHasNoErrors();
+        $twice = Purchase::query()->latest('id')->first();
+        $this->actingAs($owner)->get(route('inventory.index', ['tab' => 'item-'.$item->id]))->assertOk()
+            ->assertSee(route('records.destroy', ['purchase', $twice->id]), false)->assertDontSee('No bills yet');
+        $this->actingAs($owner)->get(route('inventory.index', ['tab' => 'unpaid']))->assertSee(route('records.destroy', ['purchase', $twice->id]), false);
+        $this->actingAs($owner)->delete(route('records.destroy', ['purchase', $twice->id]), ['delete_note' => 'Entered twice'])->assertSessionHasNoErrors();
+        $this->assertModelMissing($twice);
+        $this->assertSame(65.0, $item->fresh()->balance());
     }
 
     public function test_ink_bills_add_stock_and_can_be_paid_at_once(): void
@@ -170,11 +224,11 @@ class BillPaymentsTest extends TestCase
         $this->assertSame(100000, $manager->cashInHand());
 
         // Plates returned from the separate form: one line per processor and size, the oldest job first.
-        $bill->update(['plates' => 10, 'plate_size' => '28X40']);
+        $bill->update(['plates' => 10, 'plate_size' => '28X40', 'book_name' => 'Urdu Reader']);
         $next->update(['plates' => 2, 'plate_size' => '28x40']);
         $other = PlateJob::factory()->create(['party_id' => $bill->party_id, 'job_on' => today(), 'plates' => 5, 'plate_size' => '25X36']);
         $out = fn (int $n) => "\u{2066}{$n}\u{2069} plates still out";
-        $this->actingAs($owner)->get(route('plate-jobs.index'))->assertOk()->assertSee($out(12), false)->assertSee($out(5), false)->assertDontSee($out(10), false);
+        $this->actingAs($owner)->get(route('plate-jobs.index'))->assertOk()->assertSee($out(12), false)->assertSee($out(5), false)->assertSee("Book \u{2066}Urdu Reader\u{2069}", false)->assertDontSee($out(10), false);
         $this->actingAs($owner)->post(route('plate-jobs.returns.store'), ['group' => $bill->party_id.'|28x40', 'returned_plates' => 11, 'returned_on' => today()->toDateString()])->assertSessionHasNoErrors();
         $this->assertSame([0, 1, 5], [$bill->refresh()->platesHeld(), $next->refresh()->platesHeld(), $other->refresh()->platesHeld()]);
         $this->actingAs($owner)->post(route('plate-jobs.returns.store'), ['group' => $bill->party_id.'|28x40', 'returned_plates' => 2, 'returned_on' => today()->toDateString()])->assertSessionHasErrors('returned_plates');

@@ -3,9 +3,9 @@
         <x-slot:actions>@can('dispatch.manage')<a class="btn primary" href="{{ route('dispatches.create') }}"><x-icon name="truck" />{{ __('New loading') }}</a>@endcan</x-slot:actions>
     </x-page-head>
     <div class="grid g3">
-        <x-kpi icon="truck" :label="__('Copies sent this month')">{{ number_format($monthCopies) }}</x-kpi>
-        <x-kpi icon="box" :label="__('Bundles this month')">{{ number_format($monthBundles) }}</x-kpi>
-        <x-kpi icon="wallet" tone="warn" :label="__('Loading labour this month')">Rs {{ number_format($monthLabour) }}</x-kpi>
+        <x-kpi :href="route('details.show', 'dispatched-month')" icon="truck" :label="__('Copies sent this month')">{{ number_format($monthCopies) }}</x-kpi>
+        <x-kpi :href="route('details.show', 'dispatched-month')" icon="box" :label="__('Bundles this month')">{{ number_format($monthBundles) }}</x-kpi>
+        <x-kpi :href="route('details.show', 'dispatched-month')" icon="wallet" tone="warn" :label="__('Loading labour this month')">Rs {{ number_format($monthLabour) }}</x-kpi>
     </div>
     <div class="card">
         <div class="tbl-wrap"><table>

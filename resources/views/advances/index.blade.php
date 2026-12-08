@@ -4,9 +4,9 @@
     </x-page-head>
 
     <div class="grid g3">
-        <x-kpi icon="wallet" tone="warn" :label="__('Open advances')" :foot="__('To be deducted from the next payroll')">Rs {{ number_format($openTotal) }}</x-kpi>
-        <x-kpi icon="cal" :label="__('Given this month')">Rs {{ number_format($monthTotal) }}</x-kpi>
-        <x-kpi icon="users" :label="__('Staff with advances')">{{ $advances->getCollection()->pluck('employee_id')->unique()->count() }}</x-kpi>
+        <x-kpi :href="route('details.show', 'advances')" icon="wallet" tone="warn" :label="__('Open advances')" :foot="__('To be deducted from the next payroll')">Rs {{ number_format($openTotal) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'advances', 'only' => 'month'])" icon="cal" :label="__('Given this month')">Rs {{ number_format($monthTotal) }}</x-kpi>
+        <x-kpi :href="route('details.show', 'advances')" icon="users" :label="__('Staff with advances')">{{ $advances->getCollection()->pluck('employee_id')->unique()->count() }}</x-kpi>
     </div>
 
     <div class="card">

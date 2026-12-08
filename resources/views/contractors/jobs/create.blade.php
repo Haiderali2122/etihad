@@ -12,13 +12,13 @@
                     <select id="f_work_order_id" name="work_order_id">
                         <option value="">{{ __('Not for an order') }}</option>
                         @foreach ($orders as $o)
-                            <option value="{{ $o->id }}" data-forms="{{ \App\Models\InventoryItem::qty($o->forms) }}" data-copies="{{ $o->copies }}" data-folding="{{ $o->bookFormat->folding_rate }}" @selected((string) old('work_order_id', $order?->id) === (string) $o->id)>{{ $o->number }} — {{ $o->bookFormat->book->name }} ({{ number_format($o->copies) }})</option>
+                            <option value="{{ $o->id }}" data-forms="{{ \App\Models\InventoryItem::qty($o->forms, 3) }}" data-copies="{{ $o->copies }}" data-folding="{{ $o->bookFormat->folding_rate }}" @selected((string) old('work_order_id', $order?->id) === (string) $o->id)>{{ $o->number }} — {{ $o->bookFormat->book->name }} ({{ number_format($o->copies) }})</option>
                         @endforeach
                     </select>
                 </div>
                 <x-field name="contractor_id" :label="__('Contractor')" :options="$contractors->mapWithKeys(fn ($c) => [$c->id => $c->name.' · '.$c->work->label()])" :value="$contractorId" :placeholder="__('Choose contractor')" required />
                 <x-field name="kind" :label="__('Work')" :options="collect(\App\Enums\ContractorJobKind::cases())->mapWithKeys(fn ($k) => [$k->value => $k->label()])" :value="$kind" required />
-                <x-field name="forms" type="number" step="0.01" min="0.01" :label="__('Forms per copy')" :value="$order ? \App\Models\InventoryItem::qty($order->forms) : null" required />
+                <x-field name="forms" type="number" step="0.001" min="0.001" :label="__('Forms per copy')" :value="$order ? \App\Models\InventoryItem::qty($order->forms, 3) : null" required />
                 <x-field name="copies" type="number" min="1" :label="__('Total books (copies)')" :value="$order?->copies" required />
                 <x-field name="folding_rate" type="number" step="0.01" min="0" :label="__('Folding rate (per 1,000 forms)')" />
                 <x-field name="form_rate" type="number" step="0.01" min="0" :label="__('Binding rate per form (per 1,000 books)')" />

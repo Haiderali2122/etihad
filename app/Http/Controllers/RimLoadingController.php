@@ -19,7 +19,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 /**
@@ -346,23 +345,59 @@ class RimLoadingController extends Controller
     {
         abort_if($rimLoading->isPaid(), 409, __('A paid line cannot be changed.'));
 
-        return view('rim-loadings.edit', ['line' => $rimLoading->load('workOrder.bookFormat.book')]);
+        return view('rim-loadings.edit', [
+            'line' => $rimLoading->load(['workOrder.bookFormat.book', 'paperReceipt']),
+            'orders' => WorkOrder::query()->with('bookFormat.book')->where('stage', '!=', WorkOrderStage::Dispatched)->latest('id')->limit(200)->get()
+                ->map(fn (WorkOrder $o) => $o->number.' · '.$o->bookName()),
+            'workTypes' => collect(RimMove::cases())->map(fn (RimMove $k) => $k->label())
+                ->merge(RimLoading::query()->whereNotNull('work_type')->distinct()->pluck('work_type'))->unique()->values(),
+            'units' => collect(['rims', 'bundles', 'books', 'trips', 'packets'])->merge(RimLoading::query()->distinct()->pluck('unit'))->filter()->unique()->values(),
+        ]);
     }
 
+    /**
+     * Change a line the way it was entered: the work, details, work order, quantity and unit, rate, date and note.
+     * Rims brought into the godown keep that work, since their paper is already in stock.
+     */
     public function update(Request $request, RimLoading $rimLoading): RedirectResponse
     {
         abort_if($rimLoading->isPaid(), 409, __('A paid line cannot be changed.'));
 
         $data = $request->validate([
-            'kind' => ['required', Rule::enum(RimMove::class)],
+            'work_type' => ['nullable', 'string', 'max:80'],
+            'details' => ['nullable', 'string', 'max:1000'],
+            'work_order' => ['nullable', 'string', 'max:120', function (string $attribute, mixed $value, \Closure $fail): void {
+                if (filled($value) && ! $this->orderFrom((string) $value)) {
+                    $fail(__('No work order :n was found.', ['n' => $value]));
+                }
+            }],
             'loaded_on' => ['required', 'date', 'before_or_equal:today'],
-            'rims' => ['required', 'numeric', 'min:0.5'],
-            'rate_per_rim' => ['required', 'numeric', 'min:0'],
+            'quantity' => ['required', 'numeric', 'min:0.01', 'max:1000000'],
+            'unit' => ['nullable', 'string', 'max:20'],
+            'rate' => ['required', 'numeric', 'min:0', 'max:1000000'],
             'note' => ['nullable', 'string', 'max:255'],
-        ]);
-        $rimLoading->update($data + ['amount' => RimLoading::price((float) $data['rims'], (float) $data['rate_per_rim'])]);
+        ], [], ['quantity' => __('quantity'), 'rate' => __('rate'), 'unit' => __('unit')]);
 
-        return redirect()->route('rim-loadings.index')->with('status', __('Line saved: Rs :n.', ['n' => number_format($rimLoading->amount)]));
+        $typed = trim((string) preg_replace('/\s+/u', ' ', (string) ($data['work_type'] ?? '')));
+        $kind = $rimLoading->paper_receipt_id
+            ? $rimLoading->kind
+            : (collect(RimMove::cases())->first(fn (RimMove $k) => mb_strtolower($k->label()) === mb_strtolower($typed)) ?? RimMove::Other);
+
+        $rimLoading->update([
+            'kind' => $kind,
+            'work_type' => $kind === RimMove::Other && $typed !== '' ? $typed : null,
+            'details' => $data['details'] ?? null,
+            'work_order_id' => $this->orderFrom((string) ($data['work_order'] ?? ''))?->id,
+            'loaded_on' => $data['loaded_on'],
+            'rims' => $data['quantity'],
+            'unit' => trim((string) ($data['unit'] ?? '')) ?: 'rims',
+            'rate_per_rim' => $data['rate'],
+            'amount' => RimLoading::price((float) $data['quantity'], (float) $data['rate']),
+            'note' => $data['note'] ?? null,
+        ]);
+
+        return redirect()->route('rim-loadings.index', ['week' => YounusPayment::weekStart($rimLoading->loaded_on->toDateString())->toDateString()])
+            ->with('status', __('Line saved: Rs :n.', ['n' => number_format($rimLoading->amount)]));
     }
 
     /**

@@ -24,7 +24,7 @@ class InventoryCategoryController extends Controller
 
     public function create(): View
     {
-        return view('inventory.categories.form', ['category' => new InventoryCategory(['tracks_stock' => true, 'is_active' => true])]);
+        return view('inventory.categories.form', ['category' => new InventoryCategory(['tracks_stock' => true, 'show_as_tab' => true, 'is_active' => true])]);
     }
 
     public function store(InventoryCategoryRequest $request): RedirectResponse

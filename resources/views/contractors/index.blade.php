@@ -11,9 +11,9 @@
     @if ($errors->any())<div class="flash err" role="alert"><x-icon name="alert" />{{ $errors->first() }}</div>@endif
 
     <div class="grid g3">
-        <x-kpi icon="fold" tone="bad" :label="__('Owed to contractors')">Rs {{ number_format($owed) }}</x-kpi>
-        <x-kpi icon="wallet" tone="warn" :label="__('Advanced, not yet earned')">Rs {{ number_format($advanced) }}</x-kpi>
-        <x-kpi icon="clock" :label="__('Jobs in progress')">{{ $contractors->sum('open_jobs') }}</x-kpi>
+        <x-kpi :href="route('details.show', 'contractors-owed')" icon="fold" tone="bad" :label="__('Owed to contractors')">Rs {{ number_format($owed) }}</x-kpi>
+        <x-kpi :href="route('details.show', 'contractors-advanced')" icon="wallet" tone="warn" :label="__('Advanced, not yet earned')">Rs {{ number_format($advanced) }}</x-kpi>
+        <x-kpi :href="route('details.show', 'contractor-jobs-open')" icon="clock" :label="__('Jobs in progress')">{{ $contractors->sum('open_jobs') }}</x-kpi>
     </div>
 
     <div class="card"><div class="tbl-wrap"><table>

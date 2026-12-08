@@ -7,9 +7,9 @@
     </x-page-head>
     @if ($errors->any())<div class="flash err" role="alert"><x-icon name="alert" />{{ $errors->first() }}</div>@endif
     <div class="grid g3">
-        <x-kpi icon="truck" :label="__('Copies supplied')" :foot="trans_choice(':count load|:count loads', $dispatches->count())">{{ number_format($dispatches->sum('copies')) }}</x-kpi>
-        <x-kpi icon="download" tone="good" :label="__('Advances received')">Rs {{ number_format($advances) }}</x-kpi>
-        <x-kpi icon="wallet" tone="warn" :label="__('Advance left to adjust')" :foot="__('Rs :n adjusted', ['n' => number_format($adjusted)])">Rs {{ number_format($advances - $adjusted) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'buyer-dispatches', 'buyer' => $buyer->id])" icon="truck" :label="__('Copies supplied')" :foot="trans_choice(':count load|:count loads', $dispatches->count())">{{ number_format($dispatches->sum('copies')) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'buyer-advances', 'buyer' => $buyer->id])" icon="download" tone="good" :label="__('Advances received')">Rs {{ number_format($advances) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'buyer-advances', 'buyer' => $buyer->id, 'show' => 'left'])" icon="wallet" tone="warn" :label="__('Advance left to adjust')" :foot="__('Rs :n adjusted', ['n' => number_format($adjusted)])">Rs {{ number_format($advances - $adjusted) }}</x-kpi>
     </div>
     <div class="grid g-main">
         <div class="card">

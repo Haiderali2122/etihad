@@ -110,7 +110,7 @@ class PurchaseController extends Controller
         }
 
         $category = $purchase->item?->category;
-        $tab = $category?->show_as_tab ? 'material-'.$category->id : 'purchases';
+        $tab = $category?->show_as_tab ? $category->tabFor($purchase->item) : 'purchases';
 
         return redirect()->route('inventory.index', ['tab' => $tab])->with('status', $purchase->isPending()
             ? __('Purchase saved and sent for approval.')

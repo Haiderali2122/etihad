@@ -10,6 +10,7 @@ use App\Models\DeviceUser;
 use App\Models\Employee;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -87,9 +88,9 @@ class AttendanceMachineTest extends TestCase
         $this->assertStringStartsWith('08:58', (string) $day->check_in);
         $this->assertStringStartsWith('19:30', (string) $day->check_out);
         $this->assertSame('device', $day->source);
-        // The day view lists every punch and the time worked.
+        // The day view shows the punches paired as in and out (the stray 1:01 PM press is left out) and the time worked.
         $this->actingAs($owner)->get(route('attendance.day', ['date' => '2026-11-17']))->assertOk()
-            ->assertSeeInOrder(['8:58 AM', '1:01 PM', '7:30 PM'])->assertSee('10h 32m')->assertSee('All punches');
+            ->assertSeeInOrder(['8:58 AM', '→', '7:30 PM'])->assertSee('10h 32m')->assertSee('All punches');
 
         // Worker 7 is not an employee yet: linking him fills in the day he already punched.
         // Someone on the machine who is not on the staff list is added: name, machine number, salary 0 for now.
@@ -171,9 +172,9 @@ class AttendanceMachineTest extends TestCase
         $second->update(['check_in' => '09:08']);
 
         $this->actingAs($owner)->get(route('attendance.day', ['date' => '2026-11-18']))->assertOk()->assertSee('30m')->assertSee('late after 20 min');
-        // The month adds them up: late 1h, early 30m, overtime 1h.
+        // The month adds them up: late 1h, overtime 1h; early leaving shows on the day only, not on the month.
         $this->actingAs($owner)->get(route('attendance.index', ['month' => '2026-11']))->assertOk()
-            ->assertSeeInOrder(['Bilal', '1h 00m', '30m', '1h 00m']);
+            ->assertSeeInOrder(['Bilal', '1h 00m', '1h 00m'])->assertDontSee('>Early<', false)->assertDontSee('att-early', false);
         // Attendance opens on today; the month grid is one click away.
         $this->actingAs($owner)->get(route('attendance.index'))->assertOk()->assertSee(today()->translatedFormat('l j F Y'))->assertSee('Month')->assertSee(route('attendance.machine'));
     }
@@ -290,12 +291,36 @@ class AttendanceMachineTest extends TestCase
         $this->assertSame(30, $n->lateMinutes());
         $this->assertSame(40, $n->overtime_minutes);
 
-        // Day shift, in at 9 AM and only punching out at 9 AM the next morning: 16h overtime + 4h for sleep.
-        $this->push('ATTLOG', "71\t2026-11-17 09:00:00\t0\t15\n71\t2026-11-18 09:00:00\t1\t15\n", '11');
-        $s = Attendance::query()->where('employee_id', $stayer->id)->sole();
-        $this->assertSame('2026-11-17', $s->date->toDateString());
-        $this->assertSame((16 + 4) * 60, $s->overtime_minutes);
-        $this->assertSame(24 * 60, $s->workedMinutes());
+        // A 24-hour duty: in at 9:04 AM, out at 9:05 AM the next morning and home (nothing for 10 hours after):
+        // 5 PM to 9:05 AM is 16h 05m overtime, plus 4 hours' sleep for staying until the next shift.
+        $this->push('ATTLOG', "71\t2026-11-17 09:04:00\t0\t15\n71\t2026-11-18 09:05:00\t1\t15\n", '11');
+        $duty = Attendance::forDay($stayer->id, '2026-11-17');
+        $this->assertSame([['09:04', '09:05', 1]], $duty->sessions);
+        $this->assertSame(24 * 60 + 1, $duty->workedMinutes());
+        $this->assertSame(965 + 240, $duty->overtime_minutes);
+        $this->assertSame(0, $duty->earlyMinutes());
+        $this->assertFalse(Attendance::forDay($stayer->id, '2026-11-18')->exists);
+
+        // The swap Sunday: the whole 24 hours is overtime, with the 4 hours' sleep.
+        $this->push('ATTLOG', "71\t2026-11-22 09:00:00\t0\t15\n71\t2026-11-23 09:05:00\t1\t15\n", '12');
+        $this->assertSame(24 * 60 + 5 + 240, Attendance::forDay($stayer->id, '2026-11-22')->overtime_minutes);
+
+        // A forgotten clock-out: the next morning's punch is followed by the day's clock-out, so it is that day's
+        // clock-in and the first day has no clock-out for the manager to enter.
+        $this->push('ATTLOG', "71\t2026-11-25 09:04:00\t0\t15\n71\t2026-11-26 09:05:00\t1\t15\n71\t2026-11-26 17:00:00\t1\t15\n", '13');
+        $first = Attendance::forDay($stayer->id, '2026-11-25');
+        $this->assertSame([['09:04', null]], $first->sessions);
+        $this->assertTrue($first->missingOut());
+        $this->assertSame([['09:05', '17:00']], Attendance::forDay($stayer->id, '2026-11-26')->sessions);
+        $this->actingAs($owner)->get(route('attendance.day', ['date' => '2026-11-25']))->assertOk()
+            ->assertSeeInOrder(['Stayer', 'No clock-out — enter it by hand']);
+
+        // Out at 5 AM: the 4 hours' sleep count only when he comes in for the next morning's shift.
+        $sleeper = Employee::factory()->create(['name' => 'Sleeper', 'device_code' => '73']);
+        $this->push('ATTLOG', "73\t2026-11-09 09:00:00\t0\t15\n73\t2026-11-10 05:00:00\t1\t15\n73\t2026-11-10 09:00:00\t0\t15\n73\t2026-11-10 17:00:00\t1\t15\n"
+            ."73\t2026-11-11 09:00:00\t0\t15\n73\t2026-11-12 05:00:00\t1\t15\n", '14');
+        $this->assertSame(720 + 240, Attendance::forDay($sleeper->id, '2026-11-09')->overtime_minutes, 'Came back at 9 AM: 12 + 4 hours.');
+        $this->assertSame(720, Attendance::forDay($sleeper->id, '2026-11-11')->overtime_minutes, 'Did not come back: 12 hours.');
 
         // Working on Sunday: all of it is overtime, and nobody is late on a Sunday.
         $this->assertSame(450, Attendance::overtimeFor('2026-11-15', '09:30', '17:00'));
@@ -305,5 +330,144 @@ class AttendanceMachineTest extends TestCase
         $this->actingAs($owner)->post(route('attendance.move-shift'), ['employee_ids' => $others->pluck('id')->all(), 'shift' => 'night'])->assertSessionHasNoErrors();
         $this->assertSame(2, Employee::query()->whereIn('id', $others->pluck('id'))->where('shift', 'night')->count());
         $this->actingAs($owner)->get(route('attendance.day', ['date' => '2026-11-18']))->assertOk()->assertSee('Move to night shift')->assertSee('data-shift="night"', false);
+    }
+
+    public function test_every_in_and_out_counts_when_someone_works_a_night_and_then_a_day(): void
+    {
+        $owner = User::factory()->owner()->create();
+        $this->get('/iclock/cdata?SN='.self::Serial);
+        AttendanceDevice::query()->sole()->update(['is_approved' => true]);
+        $asad = Employee::factory()->create(['name' => 'Asad Two', 'device_code' => '80', 'shift' => 'night']);
+        $noIn = Employee::factory()->create(['name' => 'Only Out', 'device_code' => '81']);
+        $noOut = Employee::factory()->create(['name' => 'Only In', 'device_code' => '82']);
+
+        // Night Wednesday 9:13 PM to 9:08 AM, back at 9:13 AM for the day until 5:04 PM, then Thursday's night.
+        $this->push('ATTLOG', '80	2026-12-02 21:13:00	0	15
+80	2026-12-03 09:08:00	1	15
+80	2026-12-03 09:13:00	0	15
+'
+            .'80	2026-12-03 17:04:00	1	15
+80	2026-12-03 21:07:00	0	15
+80	2026-12-04 09:02:00	1	15
+', '20')->assertOk();
+
+        $wed = Attendance::forDay($asad->id, '2026-12-02');
+        $this->assertSame([['21:13', '09:08'], ['09:13', '17:04']], $wed->sessions);
+        $this->assertStringStartsWith('21:13', (string) $wed->check_in);
+        $this->assertStringStartsWith('17:04', (string) $wed->check_out);
+        $this->assertSame(715 + 471, $wed->workedMinutes(), '11h 55m at night and 7h 51m in the day.');
+        // After 5 AM: 4h 08m, then the whole day 7h 51m, and 4 hours' sleep before the next night = 24 hours on duty.
+        $this->assertSame(248 + 471 + 240, $wed->overtime_minutes);
+
+        $thu = Attendance::forDay($asad->id, '2026-12-03');
+        $this->assertSame([['21:07', '09:02']], $thu->sessions);
+        $this->assertSame(0, $thu->lateMinutes());
+        $this->assertSame(242, $thu->overtime_minutes);
+
+        // Day shift working until 5 AM, three days running: each night stays on the day he came, with 4 hours' sleep.
+        $amjad = Employee::factory()->create(['name' => 'Amjad', 'device_code' => '83']);
+        $this->push('ATTLOG', '83	2026-12-01 09:05:00	0	15
+83	2026-12-02 04:58:00	1	15
+83	2026-12-02 08:59:00	0	15
+'
+            .'83	2026-12-03 05:01:00	1	15
+83	2026-12-03 09:12:00	0	15
+83	2026-12-03 21:01:00	1	15
+', '22')->assertOk();
+        $this->assertSame([['09:05', '04:58']], Attendance::forDay($amjad->id, '2026-12-01')->sessions);
+        $this->assertSame(718 + 240, Attendance::forDay($amjad->id, '2026-12-01')->overtime_minutes, '5 PM to 4:58 AM, and 5 to 9 AM for sleep.');
+        $this->assertSame([['08:59', '05:01']], Attendance::forDay($amjad->id, '2026-12-02')->sessions);
+        $this->assertSame(721 + 240, Attendance::forDay($amjad->id, '2026-12-02')->overtime_minutes);
+        $this->assertSame([['09:12', '21:01']], Attendance::forDay($amjad->id, '2026-12-03')->sessions);
+        $this->assertSame(241, Attendance::forDay($amjad->id, '2026-12-03')->overtime_minutes);
+
+        // In early at 7:45 AM, before the day's 8 AM start: still that day's clock-in.
+        $early = Employee::factory()->create(['name' => 'Early Bird', 'device_code' => '84']);
+        $this->push('ATTLOG', '84	2026-11-09 09:00:00	0	15
+84	2026-11-09 17:00:00	1	15
+84	2026-11-10 07:45:00	0	15
+84	2026-11-10 17:00:00	1	15
+', '23')->assertOk();
+        $this->assertSame([['09:00', '17:00']], Attendance::forDay($early->id, '2026-11-09')->sessions);
+        $this->assertSame([['07:45', '17:00']], Attendance::forDay($early->id, '2026-11-10')->sessions);
+
+        // Only a clock-out, or only a clock-in: shown on the day sheet to put right.
+        $this->push('ATTLOG', '81	2026-11-23 17:00:00	1	15
+82	2026-11-23 09:00:00	0	15
+', '21')->assertOk();
+        $out = Attendance::forDay($noIn->id, '2026-11-23');
+        $this->assertNull($out->check_in);
+        $this->assertStringStartsWith('17:00', (string) $out->check_out);
+        $this->assertTrue($out->missingIn());
+        $this->assertTrue(Attendance::forDay($noOut->id, '2026-11-23')->missingOut());
+
+        $this->actingAs($owner)->get(route('attendance.day', ['date' => '2026-12-02']))->assertOk()
+            ->assertSeeInOrder(['Asad Two', '9:13 PM', '9:08 AM', '9:13 AM', '5:04 PM'])->assertSee('19h 46m');
+        $this->actingAs($owner)->get(route('attendance.day', ['date' => '2026-11-23']))->assertOk()
+            ->assertSee('Missing punch')->assertSeeInOrder(['Only In', 'No clock-out'])->assertSeeInOrder(['Only Out', 'No clock-in']);
+    }
+
+    public function test_day_shift_staff_working_past_midnight_keep_their_clock_out_on_the_day_they_came(): void
+    {
+        $this->get('/iclock/cdata?SN='.self::Serial);
+        AttendanceDevice::query()->sole()->update(['is_approved' => true]);
+        $late = Employee::factory()->create(['name' => 'Late Worker', 'device_code' => '72']);
+
+        // In 9:01 AM Monday, out 1:13 AM; in 9:02 AM Tuesday, out 1:04 AM; in 8:55 AM Wednesday, out 5 PM.
+        $this->push('ATTLOG', '72	2026-11-23 09:01:00	0	15
+72	2026-11-24 01:13:00	1	15
+72	2026-11-24 09:02:00	0	15
+'
+            .'72	2026-11-25 01:04:00	1	15
+72	2026-11-25 08:55:00	0	15
+72	2026-11-25 17:00:00	1	15
+', '12');
+
+        $days = Attendance::query()->where('employee_id', $late->id)->orderBy('date')->get();
+        $this->assertSame(['2026-11-23', '2026-11-24', '2026-11-25'], $days->map(fn ($d) => $d->date->toDateString())->all());
+        $this->assertSame([['09:01', '01:13'], ['09:02', '01:04'], ['08:55', '17:00']], $days->map(fn ($d) => [substr($d->check_in, 0, 5), substr($d->check_out, 0, 5)])->all());
+        // Out at 1:13 AM = 8h13m after 5 PM.
+        $this->assertSame(493, $days[0]->overtime_minutes);
+        $this->assertSame(0, $days[2]->overtime_minutes);
+
+        // A day-shift person working a night now and then: in 9 PM, out 5 AM, kept on the day they came in.
+        $this->push('ATTLOG', '72	2026-11-27 21:00:00	0	15
+72	2026-11-28 04:50:00	1	15
+', '13');
+        $night = Attendance::query()->where('employee_id', $late->id)->whereDate('date', '2026-11-27')->sole();
+        $this->assertSame(['21:00', '04:50'], [substr($night->check_in, 0, 5), substr($night->check_out, 0, 5)]);
+        $this->assertFalse(Attendance::query()->where('employee_id', $late->id)->whereDate('date', '2026-11-28')->exists());
+    }
+
+    public function test_moving_one_person_to_the_night_shift_redoes_the_day_on_the_sheet(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-20 12:00:00'));
+        $owner = User::factory()->owner()->create();
+        $this->get('/iclock/cdata?SN='.self::Serial);
+        AttendanceDevice::query()->sole()->update(['is_approved' => true]);
+        $ghulam = Employee::factory()->create(['name' => 'Ghulam Shabir', 'device_code' => '80']);
+        $other = Employee::factory()->create(['name' => 'Stays Day', 'device_code' => '81']);
+
+        // On the day shift, a night's punches (9 PM in, 5 AM out) split into two days.
+        $this->push('ATTLOG', '80	2026-11-18 21:00:00	0	15
+80	2026-11-19 05:00:00	1	15
+81	2026-11-18 09:00:00	0	15
+', '20');
+        $this->assertSame(['day'], Attendance::query()->where('employee_id', $ghulam->id)->pluck('shift')->unique()->values()->all());
+
+        // Ticked alone and moved on the sheet for the 18th: from that day on he is on the night shift, one night.
+        $this->actingAs($owner)->from(route('attendance.day', ['date' => '2026-11-18']))
+            ->post(route('attendance.move-shift'), ['employee_ids' => [$ghulam->id], 'shift' => 'night', 'date' => '2026-11-18'])
+            ->assertRedirect(route('attendance.day', ['date' => '2026-11-18']))->assertSessionHasNoErrors();
+
+        $night = Attendance::query()->where('employee_id', $ghulam->id)->sole();
+        $this->assertSame('2026-11-18', $night->date->toDateString());
+        $this->assertSame('night', $night->shift);
+        $this->assertSame('21:00', substr((string) $night->check_in, 0, 5));
+        $this->assertSame('05:00', substr((string) $night->check_out, 0, 5));
+        $this->assertSame('night', $ghulam->fresh()->shift);
+        $this->assertSame('day', Attendance::query()->where('employee_id', $other->id)->sole()->shift);
+        $this->actingAs($owner)->get(route('attendance.day', ['date' => '2026-11-18']))->assertOk()
+            ->assertSeeInOrder(['data-shift="night"', 'Ghulam Shabir'], false);
     }
 }

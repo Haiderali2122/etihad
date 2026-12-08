@@ -108,7 +108,18 @@ class PlateJob extends Model
     }
 
     /**
-     * Each time plates came back, with its date.
+     * The books the returned plates were for, with how many plates each, e.g. ["Urdu Reader" => 6].
+     *
+     * @return array<string, int>
+     */
+    public function returnedBooks(): array
+    {
+        return $this->returns->filter(fn (PlateReturn $r) => filled($r->book_name))
+            ->groupBy(fn (PlateReturn $r) => $r->book_name)->map(fn ($returns) => (int) $returns->sum('plates'))->all();
+    }
+
+    /**
+     * Each time plates came back, with its date and book.
      *
      * @return HasMany<PlateReturn, $this>
      */

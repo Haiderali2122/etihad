@@ -145,6 +145,8 @@ class EmployeeController extends Controller
     {
         return $request->validated() + [
             'is_foreman' => $request->boolean('is_foreman'),
+            'always_present' => $request->boolean('always_present'),
+            'office_staff' => $request->boolean('office_staff'),
             'is_active' => $request->boolean('is_active'),
         ];
     }

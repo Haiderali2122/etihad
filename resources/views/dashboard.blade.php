@@ -31,16 +31,16 @@
     @endif
 
     <div class="grid g4">
-        <x-kpi icon="paper" :label="__('Paper in godown')" :foot="__(':n sizes, :low low', ['n' => $paperTypeCount, 'low' => $lowStock->count()])">
+        <x-kpi icon="paper" :href="route('details.show', 'paper-balance')" can="paper.view" :label="__('Paper in godown')" :foot="__(':n sizes, :low low', ['n' => $paperTypeCount, 'low' => $lowStock->count()])">
             {{ number_format($paperBalance) }}<small>{{ __('rims') }}</small>
         </x-kpi>
-        <x-kpi icon="wallet" tone="warn" :label="__('Cash with manager')" :foot="__('Rs :spent spent of Rs :given given', ['spent' => number_format($cashSpent), 'given' => number_format($cashGiven)])">
+        <x-kpi icon="wallet" tone="warn" :href="route('details.show', 'manager-cash')" can="expenses.view" :label="__('Cash with manager')" :foot="__('Rs :spent spent of Rs :given given', ['spent' => number_format($cashSpent), 'given' => number_format($cashGiven)])">
             Rs {{ number_format($cashInHand) }}
         </x-kpi>
-        <x-kpi icon="wrench" tone="bad" :label="__('Machine spend, :month', ['month' => now()->translatedFormat('F')])" :foot="trans_choice(':count machine under repair|:count machines under repair', $machinesUnderRepair)">
+        <x-kpi icon="wrench" tone="bad" :href="route('details.show', 'machine-spend')" can="machines.view" :label="__('Machine spend, :month', ['month' => now()->translatedFormat('F')])" :foot="trans_choice(':count machine under repair|:count machines under repair', $machinesUnderRepair)">
             Rs {{ number_format($machineSpend) }}
         </x-kpi>
-        <x-kpi icon="check" tone="good" :label="__('Waiting for approval')" :foot="__('Receipts, bills, repairs and expenses')">
+        <x-kpi icon="check" tone="good" :href="route('details.show', 'pending-approvals')" can="approve" :label="__('Waiting for approval')" :foot="__('Receipts, bills, repairs and expenses')">
             {{ $pending->count() }}
         </x-kpi>
     </div>
@@ -48,13 +48,13 @@
     @can('purchases.view')@if ($raddi['tab'])
         {{-- Raddi sales are money coming in: shown here on their own, never mixed with the manager's cash. --}}
         <div class="grid g3">
-            <x-kpi icon="download" tone="good" :label="__('Raddi received, :month', ['month' => now()->translatedFormat('F')])" :foot="__('Rs :n received today', ['n' => number_format($raddi['receivedToday'])])">
+            <x-kpi icon="download" tone="good" :href="route('details.show', 'raddi-received')" :label="__('Raddi received, :month', ['month' => now()->translatedFormat('F')])" :foot="__('Rs :n received today', ['n' => number_format($raddi['receivedToday'])])">
                 Rs {{ number_format($raddi['receivedThisMonth']) }}
             </x-kpi>
-            <x-kpi icon="alert" :tone="$raddi['toReceive'] > 0 ? 'warn' : 'good'" :label="__('Raddi still to be received')" :foot="__('Open the Raddi tab to receive it')">
-                <a href="{{ route('inventory.index', ['tab' => 'material-'.$raddi['tab']]) }}" style="color:inherit;text-decoration:none">Rs {{ number_format($raddi['toReceive']) }}</a>
+            <x-kpi icon="alert" :tone="$raddi['toReceive'] > 0 ? 'warn' : 'good'" :href="route('details.show', 'raddi-to-receive')" :label="__('Raddi still to be received')" :foot="__('Receive it on the Raddi tab')">
+                Rs {{ number_format($raddi['toReceive']) }}
             </x-kpi>
-            <x-kpi icon="file" :label="__('Raddi sold, :month', ['month' => now()->translatedFormat('F')])">
+            <x-kpi icon="file" :href="route('details.show', 'raddi-sold')" :label="__('Raddi sold, :month', ['month' => now()->translatedFormat('F')])">
                 Rs {{ number_format($raddi['soldThisMonth']) }}
             </x-kpi>
         </div>

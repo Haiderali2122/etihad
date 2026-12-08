@@ -22,6 +22,7 @@ use App\Models\Party;
 use App\Models\PayrollRun;
 use App\Models\PlatePurchase;
 use App\Models\PlateReturn;
+use App\Models\PressReturn;
 use App\Models\ProcessorPayment;
 use App\Models\Purchase;
 use App\Models\SalaryAdvance;
@@ -72,6 +73,7 @@ class RecordDeletionController extends Controller
         'processor-payment' => [ProcessorPayment::class, 'plates.manage'],
         'younus-payment' => [YounusPayment::class, 'orders.manage'],
         'sale-receipt' => [SaleReceipt::class, 'expenses.create'],
+        'press-return' => [PressReturn::class, 'paper.issue'],
     ];
 
     public function destroy(Request $request, string $type, int $id): RedirectResponse

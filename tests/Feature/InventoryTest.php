@@ -73,7 +73,11 @@ class InventoryTest extends TestCase
         $this->actingAs($manager)->post(route('purchases.store'), [
             'purchased_on' => today()->toDateString(), 'party_id' => Party::factory()->create()->id,
             'inventory_item_id' => $item->id, 'quantity' => 25, 'rate' => 740,
-        ])->assertRedirect(route('inventory.index', ['tab' => 'purchases']));
+        ])->assertRedirect(route('inventory.index', ['tab' => 'item-'.$item->id]));
+
+        // Its category now has a tab of its own, and the purchase is in stock before it is paid.
+        $this->assertTrue($item->category->fresh()->show_as_tab);
+        $this->assertSame(25.0, $item->fresh()->balance());
 
         $purchase = Purchase::query()->sole();
         $this->assertSame(18500, $purchase->amount);
@@ -180,11 +184,11 @@ class InventoryTest extends TestCase
         $this->actingAs($owner)->delete(route('expenses.destroy', Expense::query()->sole()))->assertRedirect();
         $this->assertSame(-2.0, $black->fresh()->balance());
 
-        // Diesel is used up, not stocked: its expense lines add nothing to inventory.
+        // Diesel bought goes into stock too, like everything bought.
         $this->actingAs($owner)->post(route('expenses.store'), [
             'spent_on' => today()->toDateString(), 'inventory_category_id' => $diesel->id, 'items' => [['item' => 'Diesel', 'quantity' => 20, 'rate' => 280]],
         ])->assertSessionHasNoErrors();
-        $this->assertNull(Expense::query()->sole()->items()->sole()->inventory_item_id);
+        $this->assertSame(20.0, $diesel->items()->where('name', 'Diesel')->sole()->balance());
     }
 
     public function test_material_tabs_show_no_inventory_header_warning_or_totals(): void

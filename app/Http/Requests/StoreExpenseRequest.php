@@ -113,7 +113,7 @@ class StoreExpenseRequest extends FormRequest
             'items.*.rate' => ['nullable', Rule::requiredIf($byQuantity), 'numeric', 'min:0', 'max:99999999'],
             'items.*.paid_to' => ['nullable', 'string', 'max:120'],
             'items.*.amount' => ['required', 'integer', 'min:1'],
-            'supplier' => ['nullable', Rule::requiredIf((bool) InventoryCategory::query()->where('show_as_tab', true)->find($this->integer('inventory_category_id'))?->addsStock()), 'string', 'max:120'],
+            'supplier' => ['nullable', Rule::requiredIf((bool) InventoryCategory::query()->where('show_as_tab', true)->find($this->integer('inventory_category_id'))?->needsSupplier()), 'string', 'max:120'],
             'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:8192'],
         ];
     }

@@ -19,9 +19,9 @@
 
     {{-- The week and what is owed. --}}
     <div class="grid g4">
-        <x-kpi icon="file" :label="__('This week\'s bill')" :foot="$week->format('D j M').' – '.$weekEnd->format('D j M')">Rs {{ number_format($weekBill) }}</x-kpi>
-        <x-kpi icon="wallet" tone="warn" :label="__('Advances this week')">Rs {{ number_format($weekAdvances) }}</x-kpi>
-        <x-kpi icon="alert" :tone="$toPay > 0 ? 'bad' : 'good'" :label="__('To pay Younus')" :foot="__('All bills less everything given')">Rs {{ number_format($toPay) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'younus-week-bill', 'week' => $week->toDateString()])" icon="file" :label="__('This week\'s bill')" :foot="$week->format('D j M').' – '.$weekEnd->format('D j M')">Rs {{ number_format($weekBill) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'younus-week-advances', 'week' => $week->toDateString()])" icon="wallet" tone="warn" :label="__('Advances this week')">Rs {{ number_format($weekAdvances) }}</x-kpi>
+        <x-kpi :href="route('details.show', 'younus-to-pay')" icon="alert" :tone="$toPay > 0 ? 'bad' : 'good'" :label="__('To pay Younus')" :foot="__('All bills less everything given')">Rs {{ number_format($toPay) }}</x-kpi>
         <div class="card kpi"><div class="kpi-top"><span class="kpi-label">{{ __('Week') }}</span></div>
             <div style="display:flex;gap:6px;align-items:center;margin-top:8px">
                 <a class="btn sm" href="{{ route('rim-loadings.index', ['week' => $prevWeek]) }}">‹</a>
@@ -58,8 +58,8 @@
                             </div>
                             <div class="ke-line">
                                 <span class="ke-no"></span>
-                                <input class="select" type="number" step="0.01" min="0" name="rows[{{ $i }}][quantity]" value="{{ $e['quantity'] ?? '' }}" placeholder="{{ __('Rims / books') }}" aria-label="{{ __('Quantity') }}" data-qty style="width:120px;text-align:end">
-                                <input class="select" type="text" name="rows[{{ $i }}][unit]" value="{{ $e['unit'] ?? 'rims' }}" list="unitList" maxlength="20" autocomplete="off" aria-label="{{ __('Unit') }}" data-unit style="width:100px">
+                                <input class="select" type="number" step="0.01" min="0" name="rows[{{ $i }}][quantity]" value="{{ $e['quantity'] ?? '' }}" placeholder="{{ __('Quantity') }}" aria-label="{{ __('Quantity') }}" data-qty style="width:120px;text-align:end">
+                                <input class="select" type="text" name="rows[{{ $i }}][unit]" value="{{ $e['unit'] ?? 'rims' }}" list="unitList" maxlength="20" autocomplete="off" placeholder="{{ __('Rims or books') }}" aria-label="{{ __('Unit') }}" data-unit style="width:100px">
                                 <span class="muted">×</span>
                                 <input class="select" type="number" step="0.01" min="0" name="rows[{{ $i }}][rate]" value="{{ $e['rate'] ?? '' }}" placeholder="{{ __('Rate') }}" aria-label="{{ __('Rate') }}" data-rate style="width:110px;text-align:end">
                                 <span class="muted">=</span>
@@ -197,8 +197,9 @@
                 const words = t => t.toLowerCase().split(/[^a-z0-9.]+/).filter(w => w.length > 1);
                 const entries = () => [...box.querySelectorAll('[data-entry]')];
                 const filled = e => ['[data-work]', '[data-details]', '[data-order]', '[data-qty]', '[data-rate]'].some(sel => e.querySelector(sel).value.trim() !== '');
-                const complete = e => +e.querySelector('[data-qty]').value > 0 && e.querySelector('[data-rate]').value.trim() !== ''
-                    && (e.querySelector('[data-work]').value !== into || [...e.querySelectorAll('[data-godown] select, [data-godown] input')].every(el => el.value.trim() !== ''));
+                // The next entry opens as soon as this one has a rate (and its work or quantity), whatever else is still to fill.
+                const complete = e => e.querySelector('[data-rate]').value.trim() !== ''
+                    && (e.querySelector('[data-work]').value.trim() !== '' || +e.querySelector('[data-qty]').value > 0);
                 const grand = () => { document.getElementById('grandTotal').textContent = fmt(entries().reduce((t, e) => t + (+e.querySelector('[data-qty]').value || 0) * (+e.querySelector('[data-rate]').value || 0), 0)); };
 
                 const wire = e => {

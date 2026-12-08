@@ -8,6 +8,7 @@ use App\Models\Book;
 use App\Models\Party;
 use App\Models\PlateJob;
 use App\Models\PlatePurchase;
+use App\Models\PlateReturn;
 use App\Models\ProcessorPayment;
 use App\Models\WorkOrder;
 use Illuminate\Http\RedirectResponse;
@@ -49,6 +50,7 @@ class PlateJobController extends Controller
             'processors' => $processors,
             'processor' => $processor,
             'show' => $show,
+            'books' => $this->books(),
         ]);
     }
 
@@ -68,8 +70,10 @@ class PlateJobController extends Controller
             'group' => ['required', 'string', 'regex:/^\d+\|/'],
             'returned_plates' => ['required', 'integer', 'min:1'],
             'returned_on' => ['required', 'date', 'before_or_equal:today'],
+            'book_name' => ['nullable', 'string', 'max:150'],
             'note' => ['nullable', 'string', 'max:255'],
         ], ['group.required' => __('Pick the processor and size.')]);
+        $book = $this->knownBook($data['book_name'] ?? null);
         [$partyId, $size] = explode('|', $data['group'], 2);
         $jobs = PlateJob::query()->with('processor')->where('party_id', (int) $partyId)
             ->whereColumn('returned_plates', '<', 'plates')->whereDate('job_on', '<=', $data['returned_on'])
@@ -81,13 +85,13 @@ class PlateJobController extends Controller
         }
 
         $left = (int) $data['returned_plates'];
-        DB::transaction(function () use ($jobs, &$left, $data, $request): void {
+        DB::transaction(function () use ($jobs, &$left, $data, $book, $request): void {
             foreach ($jobs as $job) {
                 if ($left <= 0) {
                     break;
                 }
                 $part = min($left, $job->platesHeld());
-                $job->returns()->create(['returned_on' => $data['returned_on'], 'plates' => $part, 'note' => $data['note'] ?? null, 'created_by' => $request->user()->id]);
+                $job->returns()->create(['returned_on' => $data['returned_on'], 'plates' => $part, 'book_name' => $book, 'note' => $data['note'] ?? null, 'created_by' => $request->user()->id]);
                 $left -= $part;
             }
         });
@@ -172,10 +176,14 @@ class PlateJobController extends Controller
         $data = $request->validate([
             'returned_plates' => ['required', 'integer', 'min:1', 'max:'.$plateJob->platesHeld()],
             'returned_on' => ['required', 'date', 'after_or_equal:'.$plateJob->job_on->toDateString(), 'before_or_equal:today'],
+            'book_name' => ['nullable', 'string', 'max:150'],
             'note' => ['nullable', 'string', 'max:255'],
         ]);
-        // Each return is kept with its date; the job's returned total is their sum.
-        $plateJob->returns()->create(['returned_on' => $data['returned_on'], 'plates' => $data['returned_plates'], 'note' => $data['note'] ?? null, 'created_by' => $request->user()->id]);
+        // Each return is kept with its date and book; the job's returned total is their sum.
+        $plateJob->returns()->create([
+            'returned_on' => $data['returned_on'], 'plates' => $data['returned_plates'], 'book_name' => $this->knownBook($data['book_name'] ?? null),
+            'note' => $data['note'] ?? null, 'created_by' => $request->user()->id,
+        ]);
         $plateJob->refresh();
 
         return back()->with('status', __(':n plates returned on :date; :held still with :name.', ['n' => $data['returned_plates'], 'date' => Carbon::parse($data['returned_on'])->format('j M'), 'held' => $plateJob->platesHeld(), 'name' => $plateJob->processor->name]));
@@ -194,12 +202,10 @@ class PlateJobController extends Controller
             $request->merge(['party_id' => $processor->id]);
         }
 
-        // Plates are made before the work order: the job records the book it is for, typed or picked.
-        $book = trim((string) preg_replace('/\s+/u', ' ', (string) $request->input('book_name')));
-        if ($book === '' && $request->filled('work_order_id')) {
-            $book = (string) WorkOrder::query()->find($request->integer('work_order_id'))?->bookName();
+        // The book is written when the plates come back; plates given for a work order are for its book.
+        if ($request->filled('work_order_id')) {
+            $request->merge(['book_name' => $this->knownBook(WorkOrder::query()->find($request->integer('work_order_id'))?->bookName())]);
         }
-        $request->merge(['book_name' => $book !== '' ? (Book::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($book)])->value('name') ?? $book) : null]);
         $request->merge(['plate_size' => trim((string) $request->input('plate_size')) ?: null]);
     }
 
@@ -258,10 +264,21 @@ class PlateJobController extends Controller
      *
      * @return list<string>
      */
+    /**
+     * A typed book name, spelled as on the Books list when it is one of them.
+     */
+    private function knownBook(?string $typed): ?string
+    {
+        $book = trim((string) preg_replace('/\s+/u', ' ', (string) $typed));
+
+        return $book === '' ? null : (Book::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($book)])->value('name') ?? $book);
+    }
+
     private function books(): array
     {
         return Book::query()->pluck('name')
             ->merge(PlateJob::query()->whereNotNull('book_name')->distinct()->pluck('book_name'))
+            ->merge(PlateReturn::query()->whereNotNull('book_name')->distinct()->pluck('book_name'))
             ->unique(fn ($n) => mb_strtolower(trim($n)))->sort()->values()->all();
     }
 }

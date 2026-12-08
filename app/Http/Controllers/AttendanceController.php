@@ -8,6 +8,7 @@ use App\Models\DevicePunch;
 use App\Models\Employee;
 use App\Models\Setting;
 use App\Support\AttendanceImporter;
+use App\Support\DeviceAttendance;
 use Carbon\Exceptions\InvalidFormatException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -43,17 +44,30 @@ class AttendanceController extends Controller
     }
 
     /**
-     * Moves the ticked people to the day or the night shift. Days already recorded keep the shift they were worked on.
+     * Moves the ticked people to the day or the night shift from the day on the sheet onwards: those days are worked
+     * out again from the machine's punches on the new shift (a day entered by hand only takes the new shift), so the
+     * sheet shows them on it straight away. Earlier days keep the shift they were worked on.
      */
-    public function moveShift(Request $request): RedirectResponse
+    public function moveShift(Request $request, DeviceAttendance $device): RedirectResponse
     {
         $data = $request->validate([
             'employee_ids' => ['required', 'array', 'min:1'],
             'employee_ids.*' => ['integer', 'exists:employees,id'],
             'shift' => ['required', Rule::in([Attendance::DayShift, Attendance::NightShift])],
+            'date' => ['nullable', 'date', 'before_or_equal:today'],
         ], ['employee_ids.required' => __('Tick the people to move first.')]);
 
         $moved = Employee::query()->whereIn('id', $data['employee_ids'])->update(['shift' => $data['shift']]);
+
+        // From the day on the sheet up to today, at most 45 days back.
+        $from = Carbon::parse($data['date'] ?? today())->startOfDay()->max(today()->subDays(45));
+        foreach (Employee::query()->whereIn('id', $data['employee_ids'])->get() as $employee) {
+            Attendance::query()->where('employee_id', $employee->id)->where('source', 'manual')
+                ->whereDate('date', '>=', $from)->update(['shift' => $data['shift']]);
+            for ($day = $from->copy(); $day->lte(today()); $day->addDay()) {
+                $device->syncDay($employee, $day->toDateString());
+            }
+        }
 
         return back()->with('status', trans_choice($data['shift'] === Attendance::NightShift
             ? ':count person moved to the night shift.|:count people moved to the night shift.'
@@ -139,6 +153,11 @@ class AttendanceController extends Controller
             // the attendance machine.
             if ($day->exists && ! $this->changedByHand($day)) {
                 continue;
+            }
+            // Times typed over the machine's replace its in-and-out pairs.
+            $time = fn ($v) => $v ? substr((string) $v, 0, 5) : null;
+            if ($time($day->getOriginal('check_in')) !== $time($day->check_in) || $time($day->getOriginal('check_out')) !== $time($day->check_out)) {
+                $day->sessions = null;
             }
             $day->source = 'manual';
             $day->save();

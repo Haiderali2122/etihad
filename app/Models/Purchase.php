@@ -100,6 +100,13 @@ class Purchase extends Model
 
     protected static function booted(): void
     {
+        // Something bought gets its category a tab of its own in Inventory, like Ink and Glue.
+        static::created(function (self $purchase): void {
+            $category = $purchase->item?->category;
+            if ($category && $category->tracks_stock && ! $category->show_as_tab) {
+                $category->update(['show_as_tab' => true]);
+            }
+        });
         // A payment's Cash-out line waits for the owner while the purchase does, and follows the decision.
         static::saved(function (self $purchase): void {
             if ($purchase->wasChanged('status')) {

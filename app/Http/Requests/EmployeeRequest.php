@@ -44,6 +44,8 @@ class EmployeeRequest extends FormRequest
             'designation' => ['required', 'string', 'max:80', Rule::exists('designations', 'name')],
             'foreman_id' => ['nullable', Rule::exists('employees', 'id')->where('is_foreman', true), Rule::notIn([$this->route('employee')?->id])],
             'is_foreman' => ['boolean'],
+            'always_present' => ['boolean'],
+            'office_staff' => ['boolean'],
             'monthly_salary' => ['required', 'integer', 'min:0'],
             'joined_on' => ['nullable', 'date'],
             'left_on' => ['nullable', 'date', 'after_or_equal:joined_on'],

@@ -2,10 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\ApprovalStatus;
 use App\Http\Requests\InventoryItemRequest;
 use App\Models\InventoryCategory;
-use App\Models\InventoryIssue;
 use App\Models\InventoryItem;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,36 +33,7 @@ class InventoryItemController extends Controller
     {
         $inventoryItem->load('category');
 
-        $in = $inventoryItem->purchases()->with('party')->get()->map(fn ($p) => [
-            'date' => $p->purchased_on, 'sort' => $p->purchased_on->format('Ymd').'0'.str_pad((string) $p->id, 8, '0', STR_PAD_LEFT),
-            'kind' => 'in', 'qty' => (float) $p->quantity, 'who' => $p->party->name, 'ref' => $p->bill_no, 'status' => $p->status, 'model' => $p,
-        ]);
-        // Ink and glue bought through their tab's expense form.
-        $in = $in->concat($inventoryItem->expenseLines()->with('expense')->get()->filter(fn ($l) => $l->expense)->map(fn ($l) => [
-            'date' => $l->expense->spent_on, 'sort' => $l->expense->spent_on->format('Ymd').'0'.str_pad((string) ($l->expense_id * 1000 + $l->id), 8, '0', STR_PAD_LEFT),
-            'kind' => 'in', 'qty' => (float) $l->quantity, 'who' => $l->expense->receiptNumber(), 'ref' => null, 'status' => $l->expense->status, 'model' => $l->expense,
-        ]));
-        // Ink and glue on bills from their tab.
-        $in = $in->concat($inventoryItem->billLines()->with('bill')->get()->filter(fn ($l) => $l->bill)->map(fn ($l) => [
-            'date' => $l->bill->bill_on, 'sort' => $l->bill->bill_on->format('Ymd').'0'.str_pad((string) ($l->material_bill_id * 1000 + $l->id), 8, '0', STR_PAD_LEFT),
-            'kind' => 'in', 'qty' => (float) $l->quantity, 'who' => trim($l->bill->receiptNumber().' '.$l->bill->supplier), 'ref' => null, 'status' => ApprovalStatus::Approved, 'model' => $l->bill,
-        ]));
-        $out = $inventoryItem->issues()->with(['machine', 'employee'])->get()->map(fn (InventoryIssue $i) => [
-            'date' => $i->issued_on, 'sort' => $i->issued_on->format('Ymd').'1'.str_pad((string) $i->id, 8, '0', STR_PAD_LEFT),
-            'kind' => 'out', 'qty' => $i->used(), 'who' => $i->issued_to, 'ref' => $i->reference, 'status' => $i->status, 'model' => $i,
-        ]);
-
-        $running = 0.0;
-        $ledger = $in->concat($out)->sortBy('sort')->map(function (array $row) use (&$running): array {
-            $counts = $row['status']?->value !== 'rejected';
-            if ($counts) {
-                $running += $row['kind'] === 'in' ? $row['qty'] : -$row['qty'];
-            }
-
-            return $row + ['balance' => $running, 'counts' => $counts];
-        })->reverse()->values();
-
-        return view('inventory.items.show', ['item' => $inventoryItem, 'ledger' => $ledger]);
+        return view('inventory.items.show', ['item' => $inventoryItem, 'ledger' => $inventoryItem->ledger()]);
     }
 
     public function edit(InventoryItem $inventoryItem): View

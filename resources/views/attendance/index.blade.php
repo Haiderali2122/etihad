@@ -41,7 +41,7 @@
                             @else{{ $d }}@endcan
                         </th>
                     @endforeach
-                    <th class="r">{{ __('P') }}</th><th class="r">{{ __('A') }}</th><th class="r">{{ __('Late') }}</th><th class="r">{{ __('Early') }}</th><th class="r">{{ __('Overtime') }}</th>
+                    <th class="r">{{ __('P') }}</th><th class="r">{{ __('A') }}</th><th class="r">{{ __('Late') }}</th><th class="r">{{ __('Overtime') }}</th>
                 </tr></thead>
                 <tbody>
                 @forelse ($employees as $e)
@@ -60,11 +60,10 @@
                         <td class="r num">{{ $e->attendances->where('status.value', 'present')->count() }}</td>
                         <td class="r num">{{ $e->attendances->where('status.value', 'absent')->count() }}</td>
                         <td class="r num att-late">{{ \App\Models\Attendance::hm((int) $e->attendances->sum(fn ($a) => $a->lateMinutes())) }}</td>
-                        <td class="r num att-early">{{ \App\Models\Attendance::hm((int) $e->attendances->sum(fn ($a) => $a->earlyMinutes())) }}</td>
                         <td class="r num att-ot-total">{{ \App\Models\Attendance::hm((int) $e->attendances->sum('overtime_minutes')) }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="{{ count($days) + 6 }}"><div class="empty"><b>{{ __('No active staff') }}</b></div></td></tr>
+                    <tr><td colspan="{{ count($days) + 5 }}"><div class="empty"><b>{{ __('No active staff') }}</b></div></td></tr>
                 @endforelse
                 </tbody>
             </table>

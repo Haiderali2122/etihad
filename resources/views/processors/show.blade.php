@@ -11,10 +11,10 @@
     @if ($errors->any())<div class="flash err" role="alert"><x-icon name="alert" />{{ $errors->first() }}</div>@endif
 
     <div class="grid g4">
-        <x-kpi icon="file" :label="__('Plates given')" :foot="__(':n returned', ['n' => number_format($returned)])">{{ number_format($given) }}</x-kpi>
-        <x-kpi icon="box" tone="warn" :label="__('Still with processor')">{{ number_format($given - $returned) }}</x-kpi>
-        <x-kpi icon="check" tone="good" :label="__('Paid')" :foot="__('of Rs :n billed', ['n' => number_format($billed)])">Rs {{ number_format($paid) }}</x-kpi>
-        <x-kpi icon="wallet" :tone="$billed > $paid ? 'bad' : 'good'" :label="__('Still to pay')" :foot="$advance > 0 ? __('Advance with him: Rs :n', ['n' => number_format($advance)]) : null">Rs {{ number_format($billed - $paid) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'processor-plates', 'processor' => $processor->id])" icon="file" :label="__('Plates given')" :foot="__(':n returned', ['n' => number_format($returned)])">{{ number_format($given) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'processor-plates', 'processor' => $processor->id, 'show' => 'held'])" icon="box" tone="warn" :label="__('Still with processor')">{{ number_format($given - $returned) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'plate-bills', 'processor' => $processor->id, 'show' => 'paid'])" icon="check" tone="good" :label="__('Paid')" :foot="__('of Rs :n billed', ['n' => number_format($billed)])">Rs {{ number_format($paid) }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'plate-bills', 'processor' => $processor->id, 'show' => 'due'])" icon="wallet" :tone="$billed > $paid ? 'bad' : 'good'" :label="__('Still to pay')" :foot="$advance > 0 ? __('Advance with him: Rs :n', ['n' => number_format($advance)]) : null">Rs {{ number_format($billed - $paid) }}</x-kpi>
     </div>
 
     @can('plates.manage')

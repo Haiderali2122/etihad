@@ -19,18 +19,20 @@
         $absent = $marked->filter(fn ($r) => $r->status->value === 'absent')->count();
         $lateCount = $marked->filter(fn ($r) => $r->lateMinutes() > 0)->count();
         $otCount = $marked->filter(fn ($r) => $r->overtime_minutes > 0)->count();
+        $missingCount = $marked->filter(fn ($r) => $r->missingIn() || $r->missingOut())->count();
         // Everyone without a punch or a mark counts as absent, with those marked absent.
         $noPunch = $employees->count() - $marked->count();
     @endphp
     {{-- Click a card to show only those people below; click it again to show everyone. --}}
-    <div class="grid g4 att-filters">
+    <div class="grid g5 att-filters">
         <x-kpi icon="check" tone="good" :label="__('Present')" :foot="__('of :n staff', ['n' => $employees->count()])" data-filter="present" role="button" tabindex="0">{{ $present }}</x-kpi>
         <x-kpi icon="x" tone="bad" :label="__('Absent')" :foot="__(':a marked absent · :n no punch', ['a' => $absent, 'n' => $noPunch])" data-filter="absent" role="button" tabindex="0">{{ $absent + $noPunch }}</x-kpi>
         <x-kpi icon="clock" tone="warn" :label="__('Late')" :foot="__('Shift :from to :to · late after :grace min', ['from' => sprintf('%d:%02d', intdiv($shift[0], 60), $shift[0] % 60), 'to' => sprintf('%d:%02d', intdiv($shift[1], 60), $shift[1] % 60), 'grace' => $shift[2]])" data-filter="late" role="button" tabindex="0">{{ $lateCount }}</x-kpi>
         <x-kpi icon="plus" tone="good" :label="__('Overtime')" :foot="trans_choice(':count person|:count people', $otCount)" data-filter="overtime" role="button" tabindex="0">{{ \App\Models\Attendance::hm((int) $marked->sum('overtime_minutes')) }}</x-kpi>
+        <x-kpi icon="alert" tone="warn" :label="__('Missing punch')" :foot="__('No clock-in or no clock-out')" data-filter="missing" role="button" tabindex="0">{{ $missingCount }}</x-kpi>
     </div>
 
-    <form method="POST" action="{{ route('attendance.move-shift') }}" id="shiftForm">@csrf</form>
+    <form method="POST" action="{{ route('attendance.move-shift') }}" id="shiftForm">@csrf<input type="hidden" name="date" value="{{ $date->toDateString() }}"></form>
     <form method="POST" action="{{ route('attendance.save-day') }}" class="card">
         @csrf @method('PUT')
         <input type="hidden" name="date" value="{{ $date->toDateString() }}">
@@ -63,7 +65,7 @@
                     $old = fn ($f, $v = null) => old("rows.{$e->id}.{$f}", $v);
                 @endphp
                 @php $kind = $r?->shiftKind() ?? ($e->shift === 'night' ? 'night' : 'day'); @endphp
-                <tr data-row data-shift="{{ $kind }}" data-status="{{ $r?->status->value ?? 'none' }}" data-late="{{ $r && $r->lateMinutes() > 0 ? 1 : 0 }}" data-ot="{{ $r && $r->overtime_minutes > 0 ? 1 : 0 }}">
+                <tr data-row data-shift="{{ $kind }}" data-status="{{ $r?->status->value ?? 'none' }}" data-late="{{ $r && $r->lateMinutes() > 0 ? 1 : 0 }}" data-ot="{{ $r && $r->overtime_minutes > 0 ? 1 : 0 }}" data-office="{{ $e->office_staff ? 1 : 0 }}" data-missing="{{ $r && ($r->missingIn() || $r->missingOut()) ? 1 : 0 }}">
                     <td><input type="checkbox" form="shiftForm" name="employee_ids[]" value="{{ $e->id }}" data-tick aria-label="{{ __('Select :name', ['name' => $e->name]) }}"></td>
                     <td><span class="att-dot {{ $r?->tone() }}" data-dot></span><b>{{ $e->localName() }}</b> <span @class(['shift-tag', 'night' => $kind === 'night'])>{{ $kind === 'night' ? __('Night') : __('Day') }}</span><div class="meta">{{ $e->code }} · {{ $e->designation }}@if ($r?->source === 'device') · {{ __('from device') }}@endif</div></td>
                     <td>
@@ -79,10 +81,21 @@
                         $dayPunches = $e->device_code !== null ? ($punches->get($e->device_code) ?? collect()) : collect();
                     @endphp
                     <td class="num att-late" style="white-space:nowrap" data-late>{{ $r ? \App\Models\Attendance::hm($r->lateMinutes()) : '—' }}</td>
-                    <td class="num att-early" style="white-space:nowrap" data-early>{{ $r ? \App\Models\Attendance::hm($r->earlyMinutes()) : '—' }}</td>
+                    <td class="num att-early" style="white-space:nowrap" data-early>{{ $r && ! $e->office_staff ? \App\Models\Attendance::hm($r->earlyMinutes()) : '—' }}</td>
                     <td class="num" style="white-space:nowrap" data-worked>{{ $worked ?? '—' }}</td>
-                    <td><input class="select att-ot" type="number" step="any" min="0" max="48" name="rows[{{ $e->id }}][overtime_hours]" value="{{ $old('overtime_hours', $r && $r->overtime_minutes ? round($r->overtime_minutes / 60, 2) : null) }}" style="width:90px" aria-label="{{ __('Overtime (hours)') }}"></td>
-                    <td style="min-width:120px">@forelse ($dayPunches as $p)<span class="who" style="margin:0 4px 2px 0">{{ $p->punched_at->format('g:i A') }}</span>@empty<span class="muted">—</span>@endforelse</td>
+                    <td>@if ($e->office_staff)<input class="att-ot" type="hidden" value=""><span class="muted" title="{{ __('Office staff — no overtime and no early leaving counted') }}">{{ __('Office') }}</span>@else<input class="select att-ot" type="number" step="any" min="0" max="48" name="rows[{{ $e->id }}][overtime_hours]" value="{{ $old('overtime_hours', $r && $r->overtime_minutes ? round($r->overtime_minutes / 60, 2) : null) }}" style="width:90px" aria-label="{{ __('Overtime (hours)') }}">@endif</td>
+                    <td style="min-width:140px">
+                        @if ($r && $r->sessions)
+                            {{-- The machine's punches paired in order: each line is one in and its out. --}}
+                            @php $at = fn ($t) => $t ? \Illuminate\Support\Carbon::parse($t)->format('g:i A') : null; @endphp
+                            @foreach ($r->sessions as [$sIn, $sOut])
+                                <div style="white-space:nowrap">@if ($sIn){{ $at($sIn) }}@else<b style="color:var(--warn)">{{ __('No in') }}</b>@endif → @if ($sOut){{ $at($sOut) }}@else<b style="color:var(--warn)">{{ __('No out') }}</b>@endif</div>
+                            @endforeach
+                        @else
+                            @forelse ($dayPunches as $p)<span class="who" style="margin:0 4px 2px 0">{{ $p->punched_at->format('g:i A') }}</span>@empty<span class="muted">—</span>@endforelse
+                        @endif
+                        @if ($r?->missingIn())<div><span class="badge warn">{{ __('No clock-in') }}</span></div>@elseif ($r?->missingOut())<div><span class="badge warn" title="{{ __('The next punch on the machine is the clock-in for the next day. Enter the time this person left by hand.') }}">{{ __('No clock-out — enter it by hand') }}</span></div>@endif
+                    </td>
                     <td><input class="select" type="text" name="rows[{{ $e->id }}][note]" value="{{ $old('note', $r?->note) }}" style="min-width:140px" aria-label="{{ __('Note') }}"></td>
                 </tr>
             @endforeach
@@ -111,17 +124,17 @@
                     const status = row.querySelector('.att-status'), inp = row.querySelector('[name$="[check_in]"]'), out = row.querySelector('[name$="[check_out]"]'), ot = row.querySelector('.att-ot');
                     const sync = () => { const present = status.value === 'present'; [inp, out, ot].forEach(el => el.disabled = !present); };
                     // Late after the shift start, early before its end, overtime after its end.
-                    const s = shifts[row.dataset.shift] || shifts.day;
+                    const s = shifts[row.dataset.shift] || shifts.day, office = row.dataset.office === '1';
                     const calc = () => {
                         const [i, o] = clock(inp.value, out.value, s), present = status.value === 'present';
                         const late = present && !sunday && i !== null ? beyond(Math.max(0, i - s[0]), s[2]) : 0;
-                        const early = present && !sunday && o !== null ? beyond(Math.max(0, s[1] - o), s[3]) : 0;
+                        const early = present && !sunday && !office && o !== null ? beyond(Math.max(0, s[1] - o), s[3]) : 0;
                         row.querySelector('[data-late]').textContent = hm(late);
                         row.querySelector('[data-early]').textContent = hm(early);
                         row.querySelector('[data-worked]').textContent = i !== null && o !== null ? hm(o - i) : '—';
-                        if (o !== null) {
-                            // Sunday: all of it is overtime. Staying until the next shift starts adds 4 hours for sleep.
-                            const extra = o >= s[0] + 1440 ? stayOver : 0;
+                        if (o !== null && !office) {
+                            // Sunday: all of it is overtime. Working until 4 hours before the next shift adds those 4 hours for sleep.
+                            const extra = o >= s[0] + 1440 - stayOver - s[4] ? stayOver : 0;
                             const otMin = sunday ? (i !== null ? o - i : 0) + extra : beyond(Math.max(0, o - s[1]), s[4]) + extra;
                             ot.value = Math.round(otMin / 60 * 100) / 100 || '';
                         }
@@ -131,13 +144,14 @@
                     status.addEventListener('change', () => { sync(); calc(); }); inp.addEventListener('change', calc); out.addEventListener('change', calc); ot.addEventListener('input', calc);
                     sync();
                 });
-                // The cards at the top filter the rows: present, absent (incl. no punch), late, overtime.
+                // The cards at the top filter the rows: present, absent (incl. no punch), late, overtime, missing punch.
                 const rows = [...document.querySelectorAll('[data-row]')], cards = [...document.querySelectorAll('[data-filter]')];
                 const shows = {
                     present: r => r.dataset.status === 'present',
                     absent: r => r.dataset.status === 'absent' || r.dataset.status === 'none',
                     late: r => r.dataset.late === '1',
                     overtime: r => r.dataset.ot === '1',
+                    missing: r => r.dataset.missing === '1',
                 };
                 let active = null;
                 const applyFilter = which => {

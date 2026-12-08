@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ForemanCash;
+use App\Models\PayrollLine;
 use App\Models\PayrollRun;
 use App\Support\ForemanTeams;
 use App\Support\PayrollCalculator;
@@ -72,6 +73,7 @@ class PayrollRunController extends Controller
                 'salary' => $lines->sum('monthly_salary'),
                 'overtime' => $lines->sum('overtime_amount'),
                 'absence' => $lines->sum('absence_deduction'),
+                'late' => $lines->sum(fn (PayrollLine $l) => $l->lateDeduction()),
                 'advances' => $lines->sum('advances_deducted'),
                 'loans' => $lines->sum('loan_deducted'),
                 'net' => $lines->sum('net_pay'),
@@ -91,8 +93,11 @@ class PayrollRunController extends Controller
         $data = $request->validate([
             'lines' => ['required', 'array'],
             'lines.*.loan_deducted' => ['required', 'integer', 'min:0'],
-            'lines.*.bonus' => ['required', 'integer', 'min:0'],
-            'lines.*.other_deduction' => ['required', 'integer', 'min:0'],
+            'lines.*.bonus' => ['sometimes', 'integer', 'min:0'],
+            // The sheet no longer shows Bonus or Other deductions; a line keeps any amount it already had.
+            'lines.*.other_deduction' => ['sometimes', 'integer', 'min:0'],
+            // Days the manager marks absent for the month's late time.
+            'lines.*.late_absent_days' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:31'],
             'lines.*.note' => ['nullable', 'string', 'max:255'],
             'lines.*.taken_from_foreman' => ['nullable', 'integer', 'min:0'],
         ]);
@@ -129,6 +134,9 @@ class PayrollRunController extends Controller
                 continue;
             }
             $line->fill(collect($row)->except('taken_from_foreman')->all() + ['taken_from_foreman' => $taken[$line->employee_id] ?? 0]);
+            if (array_key_exists('late_absent_days', $row)) {
+                $line->late_absent_days = (float) ($row['late_absent_days'] ?? 0);
+            }
             $line->loan_overridden = (int) $row['loan_deducted'] !== $calculator->loanInstalments($line->employee, $payrollRun->month->copy()->endOfMonth());
             $line->net_pay = $line->computeNet();
             if ($line->taken_from_foreman > max(0, $line->net_pay)) {

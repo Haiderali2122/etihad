@@ -13,7 +13,7 @@ use Illuminate\Support\Carbon;
 /**
  * One employee's attendance for one day, entered by hand or imported from the biometric device.
  */
-#[Fillable(['employee_id', 'date', 'status', 'shift', 'check_in', 'check_out', 'overtime_minutes', 'source', 'note'])]
+#[Fillable(['employee_id', 'date', 'status', 'shift', 'check_in', 'check_out', 'sessions', 'overtime_minutes', 'source', 'note'])]
 class Attendance extends Model
 {
     /** @use HasFactory<AttendanceFactory> */
@@ -25,7 +25,20 @@ class Attendance extends Model
             'date' => 'date',
             'status' => AttendanceStatus::class,
             'overtime_minutes' => 'integer',
+            'sessions' => 'array',
         ];
+    }
+
+    /**
+     * Office staff get no overtime, however late they stay.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (Attendance $attendance): void {
+            if ($attendance->overtime_minutes && Employee::query()->whereKey($attendance->employee_id)->value('office_staff')) {
+                $attendance->overtime_minutes = 0;
+            }
+        });
     }
 
     /**
@@ -106,24 +119,57 @@ class Attendance extends Model
     }
 
     /**
-     * Overtime for a day. Sunday is the paid holiday, so all of Sunday's work is overtime. Other days: time after
-     * the shift ends (past the grace). Staying until the next shift starts adds 4 hours for sleep: in at 9 AM and
-     * out at 9 AM the next day = 16 hours + 4 = 20 hours.
+     * Overtime for a day with one In and Out.
      */
-    public static function overtimeFor(string $date, ?string $in, ?string $out, string $kind = self::DayShift): int
+    public static function overtimeFor(string $date, ?string $in, ?string $out, string $kind = self::DayShift, bool $comesNextDay = true): int
     {
-        [$i, $o] = static::window($in, $out, $kind);
-        if ($o === null) {
+        return static::overtimeForSessions($date, [[$in, $out]], $kind, $comesNextDay);
+    }
+
+    /**
+     * Overtime for a shift day worked in one or more sittings, e.g. the night shift, then a day's work after it.
+     * Sunday is the paid holiday, so all of Sunday's work is overtime. Other days: all time after the shift ends
+     * (past the grace). The 4 hours before the next shift count as sleep: always when staying until it starts
+     * (in at 9 AM, out at 9 AM = 16 hours + 4), and when leaving within those 4 hours only if the person comes in
+     * for that next shift (in at 9 AM, out at 5 AM, back at 9 AM = 12 hours + 4).
+     *
+     * @param  list<array{0: ?string, 1: ?string, 2?: int}>  $sessions  each [in, out] as H:i, null for a missing
+     *                                                                  punch, and whole days the Out is later
+     */
+    public static function overtimeForSessions(string $date, array $sessions, string $kind = self::DayShift, bool $comesNextDay = true): int
+    {
+        [$start, $end, , , $grace] = static::shift($kind);
+        $worked = 0;
+        $after = 0;
+        $lastOut = null;
+        foreach ($sessions as $session) {
+            [$in, $out] = $session;
+            if ($out === null) {
+                continue;
+            }
+            [$i, $o] = static::window($in, $out, $kind);
+            $o += 1440 * (int) ($session[2] ?? 0);
+            // Each sitting comes after the one before it on the shift's clock.
+            while ($lastOut !== null && ($i ?? $o) < $lastOut) {
+                $i = $i === null ? null : $i + 1440;
+                $o += 1440;
+            }
+            $worked += $i !== null ? $o - $i : 0;
+            $after += max(0, $o - max($i ?? $end, $end));
+            $lastOut = $o;
+        }
+        if ($lastOut === null) {
             return 0;
         }
-        [$start, $end, , , $grace] = static::shift($kind);
-        $stayedOver = $o >= $start + 1440 ? static::StayOverAllowance : 0;
+        $nextStart = $start + 1440;
+        $sleep = $lastOut >= $nextStart - $grace || ($comesNextDay && $lastOut >= $nextStart - static::StayOverAllowance - $grace)
+            ? static::StayOverAllowance : 0;
 
         if (Carbon::parse($date)->isSunday()) {
-            return ($i !== null ? max(0, $o - $i) : 0) + $stayedOver;
+            return $worked + $sleep;
         }
 
-        return static::beyondGrace(max(0, $o - $end), $grace) + $stayedOver;
+        return static::beyondGrace($after, $grace) + $sleep;
     }
 
     /**
@@ -167,7 +213,7 @@ class Attendance extends Model
         if (! $this->isPresent() || $this->date?->isSunday()) {
             return 0;
         }
-        [, $o] = static::window($this->check_in, $this->check_out, $this->shiftKind());
+        $o = $this->onClock()[0];
         [, $end, , $grace] = static::shift($this->shiftKind());
 
         return $o !== null ? static::beyondGrace(max(0, $end - $o), $grace) : 0;
@@ -178,9 +224,54 @@ class Attendance extends Model
      */
     public function workedMinutes(): int
     {
+        return $this->onClock()[1];
+    }
+
+    /**
+     * The last Out on the shift's clock and the minutes worked, from the machine's sittings when there are any.
+     *
+     * @return array{0: ?int, 1: int}
+     */
+    private function onClock(): array
+    {
+        if (filled($this->sessions)) {
+            $total = 0;
+            $lastOut = null;
+            foreach ($this->sessions as $session) {
+                [$i, $o] = static::window($session[0], $session[1], $this->shiftKind());
+                if ($o === null) {
+                    continue;
+                }
+                $o += 1440 * (int) ($session[2] ?? 0);
+                while ($lastOut !== null && ($i ?? $o) < $lastOut) {
+                    $i = $i === null ? null : $i + 1440;
+                    $o += 1440;
+                }
+                $total += $i !== null ? $o - $i : 0;
+                $lastOut = $o;
+            }
+
+            return [$lastOut, $total];
+        }
         [$i, $o] = static::window($this->check_in, $this->check_out, $this->shiftKind());
 
-        return $i !== null && $o !== null ? max(0, $o - $i) : 0;
+        return [$o, $i !== null && $o !== null ? max(0, $o - $i) : 0];
+    }
+
+    /**
+     * Present with a clock-out but no clock-in on the machine.
+     */
+    public function missingIn(): bool
+    {
+        return $this->isPresent() && blank($this->check_in) && filled($this->check_out);
+    }
+
+    /**
+     * Present with a clock-in but no clock-out, once the day is over.
+     */
+    public function missingOut(): bool
+    {
+        return $this->isPresent() && filled($this->check_in) && blank($this->check_out) && $this->date?->lt(today());
     }
 
     /**

@@ -93,16 +93,21 @@ class PayrollCalculator
             ->keyBy(fn (Attendance $a) => $a->date->toDateString());
         $records = $all->filter(fn (Attendance $a) => $a->date->between($from->copy()->startOfDay(), $to->copy()->endOfDay()));
         $count = fn (AttendanceStatus $status) => $records->where('status', $status)->count();
+        // Someone who never punches on the machine (e.g. a foreman) is present on any working day not marked otherwise.
+        $unmarkedAs = $employee->always_present ? 'present' : $rules['unmarked_as'];
 
         // Absent: marked absent, or no mark when unmarked days count as absent (only days already past).
-        $isAbsent = function (Carbon $day) use ($all, $rules, $employee): bool {
+        $isAbsent = function (Carbon $day) use ($all, $unmarkedAs, $employee, $start, $end): bool {
             $record = $all->get($day->toDateString());
             if ($record) {
                 return $record->status === AttendanceStatus::Absent;
             }
             $onBooks = (! $employee->joined_on || $day->gte($employee->joined_on)) && (! $employee->left_on || $day->lte($employee->left_on));
+            // The Saturday or Monday next to a Sunday at the month's edge is in another month: with no mark there
+            // (e.g. before attendance was kept on the site), it does not make the Sunday absent.
+            $inMonth = $day->between($start->copy()->startOfDay(), $end->copy()->endOfDay());
 
-            return $onBooks && $day->lt(today()) && ! $day->isSunday() && $rules['unmarked_as'] === 'absent';
+            return $onBooks && $inMonth && $day->lt(today()) && ! $day->isSunday() && $unmarkedAs === 'absent';
         };
 
         // Sunday is a paid holiday, unless the Saturday before or the Monday after is absent: then the Sunday is
@@ -123,7 +128,7 @@ class PayrollCalculator
             }
             if (! $record) {
                 $unmarked++;
-                $rules['unmarked_as'] === 'absent' ? $absent++ : $paidDays++;
+                $unmarkedAs === 'absent' ? $absent++ : $paidDays++;
             } elseif ($record->status === AttendanceStatus::Present) {
                 $paidDays++;
             } elseif ($record->status === AttendanceStatus::Absent) {
@@ -132,7 +137,7 @@ class PayrollCalculator
         }
 
         $dailyRate = $employee->monthly_salary / $daysInMonth;
-        $overtimeHours = round($records->sum('overtime_minutes') / 60, 2);
+        $overtimeHours = $employee->office_staff ? 0 : round($records->sum('overtime_minutes') / 60, 2);
         $hourlyOvertime = $rules['ot_divisor'] > 0 ? $dailyRate / $rules['ot_divisor'] * $rules['ot_multiplier'] : 0;
 
         $line ??= new PayrollLine(['bonus' => 0, 'other_deduction' => 0]);
@@ -147,6 +152,9 @@ class PayrollCalculator
             'unmarked_days' => $unmarked,
             'overtime_hours' => $overtimeHours,
             'overtime_amount' => PressMath::roundToTen($hourlyOvertime * $overtimeHours),
+            'late_minutes' => (int) $records->sum(fn (Attendance $a) => $a->lateMinutes()),
+            // Days with no clock-in or no clock-out: the manager decides whether to mark days absent for them.
+            'missing_punches' => $records->filter(fn (Attendance $a) => $a->missingIn() || $a->missingOut())->count(),
             // Everything not paid as a present day: absences, leave, off days and days before joining or after leaving.
             'absence_deduction' => PressMath::roundToTen($employee->monthly_salary - $dailyRate * $paidDays),
             'advances_deducted' => $this->unsettledAdvances($employee, $end),

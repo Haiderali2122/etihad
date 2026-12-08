@@ -10,9 +10,9 @@
     @if ($errors->any())<div class="flash err" role="alert"><x-icon name="alert" />{{ $errors->first() }}</div>@endif
 
     <div class="grid g3">
-        <x-kpi icon="users" :label="__('Active staff')">{{ $activeCount }}</x-kpi>
-        <x-kpi icon="check" tone="good" :label="__('Present today')" :foot="__(':n not marked yet', ['n' => max(0, $activeCount - $presentToday)])">{{ $presentToday }}</x-kpi>
-        <x-kpi icon="wallet" tone="warn" :label="__('Monthly salaries')" :foot="__('Before overtime and deductions')">Rs {{ number_format($payrollTotal) }}</x-kpi>
+        <x-kpi :href="route('details.show', 'staff')" icon="users" :label="__('Active staff')">{{ $activeCount }}</x-kpi>
+        <x-kpi :href="route('details.show', ['stat' => 'staff', 'only' => 'present'])" icon="check" tone="good" :label="__('Present today')" :foot="__(':n not marked yet', ['n' => max(0, $activeCount - $presentToday)])">{{ $presentToday }}</x-kpi>
+        <x-kpi :href="route('details.show', 'staff')" icon="wallet" tone="warn" :label="__('Monthly salaries')" :foot="__('Before overtime and deductions')">Rs {{ number_format($payrollTotal) }}</x-kpi>
     </div>
 
     <div class="card">
