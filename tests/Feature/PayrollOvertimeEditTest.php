@@ -33,6 +33,8 @@ class PayrollOvertimeEditTest extends TestCase
         $netBefore = (int) $line->net_pay;
 
         $this->actingAs($owner)->get(route('payroll.show', $run))->assertOk()->assertSee(route('payroll.overtime', $run).'#line-'.$line->id, false);
+        // The sidebar opens both pages for the latest month.
+        $this->actingAs($owner)->get(route('dashboard'))->assertSee('href="'.route('payroll.overtime', $run).'"', false)->assertSee('href="'.route('payroll.short-shift', $run).'"', false);
         $this->actingAs($owner)->get(route('payroll.overtime', $run))->assertOk()->assertSee('Kashif')->assertSee('data-field="overtime_hours"', false)
             ->assertSee(route('attendance.day', ['date' => '2026-11-17']).'#emp-'.$employee->id, false);
 

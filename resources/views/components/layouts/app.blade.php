@@ -7,6 +7,8 @@
     $materialTab = preg_match('/^material-\d+$/', (string) request()->query('tab')) ? request()->query('tab') : null;
     $materials = $user->can('purchases.view') ? \App\Models\InventoryCategory::query()->active()->where('show_as_tab', true)->inSidebar()->orderBy('name')->get() : collect();
     $activeOrders = $user->can('orders.view') ? \App\Models\WorkOrder::query()->whereIn('stage', ['printing', 'folding', 'binding', 'ready'])->count() : 0;
+    // Overtime and Short shifts open for the payroll month being looked at, else the latest month.
+    $timeRun = $user->can('staff.view') ? (request()->route('payrollRun') instanceof \App\Models\PayrollRun ? request()->route('payrollRun') : \App\Models\PayrollRun::query()->latest('month')->first()) : null;
     $nav = [
         ['route' => 'dashboard', 'match' => 'dashboard', 'icon' => 'dash', 'label' => __('Dashboard')],
         ['group' => __('Control')],
@@ -33,7 +35,11 @@
         ['route' => 'attendance.index', 'match' => 'attendance.*', 'icon' => 'fingerprint', 'label' => __('Attendance'), 'can' => 'staff.view'],
         ['route' => 'foreman-cash.index', 'match' => 'foreman-cash.*', 'icon' => 'wallet', 'label' => __('Foreman cash'), 'can' => 'staff.view'],
         ['route' => 'salary-advances.index', 'match' => ['salary-advances.*', 'foreman-sheets.*', 'loans.*'], 'icon' => 'wallet', 'label' => __('Salaries calculation'), 'can' => 'staff.view'],
-        ['route' => 'payroll.index', 'match' => 'payroll.*', 'icon' => 'cal', 'label' => __('Payroll'), 'can' => 'staff.view'],
+        ['route' => 'payroll.index', 'match' => 'payroll.*', 'on' => request()->routeIs('payroll.*') && ! request()->routeIs('payroll.overtime', 'payroll.short-shift'), 'icon' => 'cal', 'label' => __('Payroll'), 'can' => 'staff.view'],
+        ...($timeRun ? [
+            ['route' => 'payroll.overtime', 'params' => [$timeRun], 'match' => 'payroll.overtime', 'icon' => 'plus', 'label' => __('Overtime'), 'can' => 'staff.view'],
+            ['route' => 'payroll.short-shift', 'params' => [$timeRun], 'match' => 'payroll.short-shift', 'icon' => 'clock', 'label' => __('Short shifts'), 'can' => 'staff.view'],
+        ] : []),
         ['group' => __('Records')],
         ['route' => 'parties.index', 'match' => 'parties.*', 'icon' => 'users', 'label' => __('Parties & suppliers'), 'can' => 'parties.manage'],
         ['route' => 'users.index', 'match' => ['users.*', 'roles.*'], 'icon' => 'shield', 'label' => __('Users & roles'), 'can' => 'users.manage'],
