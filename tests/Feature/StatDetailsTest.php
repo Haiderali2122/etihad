@@ -118,6 +118,23 @@ class StatDetailsTest extends TestCase
         $this->actingAs($owner)->get(route('details.show', 'staff'))->assertSee('data-href="'.route('employees.show', $employee).'"', false);
     }
 
+    public function test_the_records_can_be_searched_keeping_the_card_filter(): void
+    {
+        $owner = User::factory()->owner()->create();
+        $manager = User::factory()->create();
+        CashFloat::factory()->create(['user_id' => $manager->id, 'amount' => 50000, 'note' => 'For the week']);
+        Expense::factory()->create(['user_id' => $manager->id, 'amount' => 12000, 'reason' => 'Tea and diesel']);
+        Expense::factory()->create(['user_id' => $manager->id, 'amount' => 4500, 'reason' => 'Nut bolts']);
+
+        $this->actingAs($owner)->get(route('details.show', ['stat' => 'manager-cash', 'q' => 'nut']))->assertOk()
+            ->assertSee('Nut bolts')->assertDontSee('Tea and diesel')->assertDontSee('For the week')->assertSee('1 record found');
+        $this->actingAs($owner)->get(route('details.show', ['stat' => 'manager-cash', 'q' => '12,000']))->assertSee('Tea and diesel')->assertDontSee('Nut bolts');
+        $this->actingAs($owner)->get(route('details.show', ['stat' => 'manager-cash', 'only' => 'given', 'q' => 'week']))
+            ->assertSee('For the week')->assertSee('name="only" value="given"', false);
+        $this->actingAs($owner)->get(route('details.show', ['stat' => 'expenses-spent', 'q' => 'nothing like this']))->assertSee('Nothing matches nothing like this');
+        $this->actingAs($owner)->get(route('details.show', ['stat' => 'expenses-spent', 'q' => '4500']))->assertSee('Nut bolts')->assertDontSee('Tea and diesel');
+    }
+
     /**
      * @return list<string>
      */

@@ -2005,5 +2005,8 @@
     "With processor": "پروسیسر کے پاس",
     "Younus bill, :from – :to": "یونس کا بل، :from – :to",
     "Younus ka khata for :order": ":order کا یونس کا کھاتہ",
-    "Open the record": "ریکارڈ کھولیں"
+    "Open the record": "ریکارڈ کھولیں",
+    "Search these records, e.g. a name, date or amount": "ان ریکارڈز میں تلاش کریں، مثلاً نام، تاریخ یا رقم",
+    ":count record found|:count records found": ":count ریکارڈ ملا|:count ریکارڈ ملے",
+    "Nothing matches :search": ":search سے کچھ نہیں ملا"
 }

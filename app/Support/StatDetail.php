@@ -10,8 +10,10 @@ use App\Models\PayrollLine;
 use App\Models\WorkOrder;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 
 /**
  * The records behind one stat card, shown read-only on the details page: a title, who may see it, the rows and
@@ -61,5 +63,38 @@ final class StatDetail
             $record instanceof Machine => Gate::allows('machines.view') ? route('machines.show', $record) : null,
             default => null,
         };
+    }
+
+    /**
+     * One cell as it is shown on the page.
+     */
+    public static function format(mixed $value, string $type = 'text'): string
+    {
+        if ($value === null || $value === '') {
+            return '—';
+        }
+
+        return match ($type) {
+            'money' => 'Rs '.number_format((float) $value),
+            'num' => number_format((float) $value),
+            'qty' => InventoryItem::qty((float) $value),
+            'date' => $value instanceof \DateTimeInterface ? $value->format('j M Y') : Carbon::parse($value)->format('j M Y'),
+            default => (string) $value,
+        };
+    }
+
+    /**
+     * Whether every word searched for is somewhere in the row as shown (amounts also match without "Rs" or commas).
+     */
+    public function matches(mixed $row, string $search): bool
+    {
+        $text = Str::lower(collect($this->columns)->map(function (array $column) use ($row): string {
+            $shown = self::format(($column[1])($row), $column[2] ?? 'text');
+
+            return $shown.' '.str_replace(',', '', $shown);
+        })->join(' | '));
+
+        return collect(preg_split('/\s+/', Str::lower(trim($search))) ?: [])->filter()
+            ->every(fn (string $word) => str_contains($text, str_replace(',', '', $word)) || str_contains($text, $word));
     }
 }
