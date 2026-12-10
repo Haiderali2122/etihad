@@ -71,13 +71,14 @@ class PayrollTimeController extends Controller
      */
     private function month(PayrollRun $run, string $page, \Closure $counts): array
     {
-        $lines = $run->lines()->with('employee.foreman')->get()->filter(fn (PayrollLine $l) => $l->employee && ! $l->employee->office_staff);
+        // Office staff are listed too (so a search finds them) but their attendance is not counted.
+        $lines = $run->lines()->with('employee.foreman')->get()->filter(fn (PayrollLine $l) => $l->employee !== null);
         $order = ForemanTeams::ordered($lines->pluck('employee'))->pluck('id')->flip();
         $lines = $lines->sortBy(fn (PayrollLine $l) => $order[$l->employee_id] ?? PHP_INT_MAX)->values();
 
         $from = $run->month->copy()->startOfMonth();
         /** @var Collection<int, Collection<int, Attendance>> $days */
-        $days = Attendance::query()->whereIn('employee_id', $lines->pluck('employee_id'))
+        $days = Attendance::query()->whereIn('employee_id', $lines->reject(fn (PayrollLine $l) => $l->employee->office_staff)->pluck('employee_id'))
             ->whereBetween('date', [$from->toDateString(), $from->copy()->endOfMonth()->toDateString()])
             ->orderBy('date')->get()->filter($counts)->groupBy('employee_id');
 

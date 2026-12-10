@@ -92,6 +92,11 @@
                             <span class="num">−{{ number_format($line->taken_from_foreman) }}</span>
                         @endif
                     </td>
+                    @if ($line->employee?->office_staff)
+                        {{-- Office staff are paid in full: no late time, missed punches or overtime. --}}
+                        <td class="r num"><span class="muted">—</span></td>
+                        <td class="r num"><span class="muted">—</span></td>
+                    @else
                     <td class="r num cell-linked" @style(['white-space:nowrap', 'background:var(--bad-bg)' => $line->late_minutes > 0 || $line->missing_punches > 0])><b @style(['color:var(--bad)' => $line->late_minutes > 0])>{{ \App\Models\Attendance::hm($line->late_minutes) }}</b>@if ($line->missing_punches)<div class="meta" style="color:var(--warn)">{{ trans_choice(':count missed punch|:count missed punches', $line->missing_punches) }}</div>@endif
                         @if ($line->late_absent_days)<div class="meta">{{ __(':n days absent', ['n' => \App\Models\InventoryItem::qty($line->late_absent_days)]) }}</div>@endif
                         @if ($line->lateDeduction())<div class="meta" style="color:var(--bad)">−{{ number_format($line->lateDeduction()) }}</div>@endif
@@ -100,6 +105,7 @@
                         <div class="meta">{{ \App\Models\InventoryItem::qty($line->overtime_hours) }} h</div>
                         @if ($line->overtime_overridden)<div class="meta" style="color:var(--warn)">{{ __('Attendance: :h h', ['h' => \App\Models\InventoryItem::qty($line->counted_overtime_hours)]) }}</div>@endif
                         <a class="cell-link" href="{{ route('payroll.overtime', $run) }}#line-{{ $line->id }}" title="{{ __('Open the overtime') }}" aria-label="{{ __('Open the overtime') }}"></a></td>
+                    @endif
                     <td class="r num">−{{ number_format($line->advances_deducted) }}</td>
                     <td class="r">@if ($editable)<input class="select pay-in" type="number" min="0" step="10" name="lines[{{ $line->id }}][loan_deducted]" value="{{ old("lines.{$line->id}.loan_deducted", $line->loan_deducted) }}"  aria-label="{{ __('Loan instalment') }}">@else<span class="num">−{{ number_format($line->loan_deducted) }}</span>@endif</td>
                     <td class="r num"><b @style(['color:var(--bad)' => $line->net_pay < 0]) data-net-cell>Rs {{ number_format($line->net_pay) }}</b></td>

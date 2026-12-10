@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\AttendanceStatus;
 use App\Models\Attendance;
+use App\Models\AuditLog;
 use App\Models\DevicePunch;
 use App\Models\Employee;
 use App\Models\Setting;
@@ -61,13 +62,16 @@ class AttendanceController extends Controller
 
         // From the day on the sheet up to today, at most 45 days back.
         $from = Carbon::parse($data['date'] ?? today())->startOfDay()->max(today()->subDays(45));
-        foreach (Employee::query()->whereIn('id', $data['employee_ids'])->get() as $employee) {
-            Attendance::query()->where('employee_id', $employee->id)->where('source', 'manual')
-                ->whereDate('date', '>=', $from)->update(['shift' => $data['shift']]);
-            for ($day = $from->copy(); $day->lte(today()); $day->addDay()) {
-                $device->syncDay($employee, $day->toDateString(), $data['shift']);
+        AuditLog::during('shift_move', function () use ($data, $from, $device): void {
+            foreach (Employee::query()->whereIn('id', $data['employee_ids'])->get() as $employee) {
+                // One by one (not a bulk update) so each change reaches the audit log.
+                Attendance::query()->where('employee_id', $employee->id)->where('source', 'manual')
+                    ->whereDate('date', '>=', $from)->get()->each(fn (Attendance $day) => $day->update(['shift' => $data['shift']]));
+                for ($day = $from->copy(); $day->lte(today()); $day->addDay()) {
+                    $device->syncDay($employee, $day->toDateString(), $data['shift']);
+                }
             }
-        }
+        });
 
         return back()->with('status', trans_choice($data['shift'] === Attendance::NightShift
             ? ':count person moved to the night shift.|:count people moved to the night shift.'
@@ -133,7 +137,7 @@ class AttendanceController extends Controller
         foreach ($ids as $id) {
             $row = $data['rows'][$id];
             if (empty($row['status'])) {
-                Attendance::query()->where('employee_id', $id)->whereDate('date', $date)->delete();
+                Attendance::query()->where('employee_id', $id)->whereDate('date', $date)->get()->each->delete();
 
                 continue;
             }

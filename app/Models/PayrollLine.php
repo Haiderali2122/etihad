@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsChanges;
 use App\Support\PressMath;
 use Database\Factories\PayrollLineFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -17,6 +18,37 @@ class PayrollLine extends Model
 {
     /** @use HasFactory<PayrollLineFactory> */
     use HasFactory;
+
+    use RecordsChanges;
+
+    /** Fields a person types on the salaries sheet or the overtime and short shifts pages. */
+    public const HandFields = ['overtime_hours', 'late_absent_days', 'bonus', 'loan_deducted', 'other_deduction', 'taken_from_foreman', 'note'];
+
+    /**
+     * Changes to these are kept in the audit log.
+     *
+     * @return list<string>
+     */
+    public function auditFields(): array
+    {
+        return [...self::HandFields, 'overtime_amount', 'absence_deduction', 'net_pay'];
+    }
+
+    /**
+     * Only changes a person makes are logged: a recalculation rebuilds every line and gets one entry of its own.
+     *
+     * @param  array<string, array{0: mixed, 1: mixed}>  $changes
+     */
+    protected function audits(string $event, array $changes): bool
+    {
+        return $event === 'updated' && AuditLog::currentSource() !== 'recalculate'
+            && array_intersect_key($changes, array_flip(self::HandFields)) !== [];
+    }
+
+    protected function auditDate(): ?string
+    {
+        return $this->run?->month?->toDateString();
+    }
 
     protected function casts(): array
     {

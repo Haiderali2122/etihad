@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\AttendanceStatus;
+use App\Models\Concerns\RecordsChanges;
 use Database\Factories\AttendanceFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -18,6 +19,23 @@ class Attendance extends Model
 {
     /** @use HasFactory<AttendanceFactory> */
     use HasFactory;
+
+    use RecordsChanges;
+
+    /**
+     * Every change to these is kept in the audit log.
+     *
+     * @return list<string>
+     */
+    public function auditFields(): array
+    {
+        return ['status', 'shift', 'check_in', 'check_out', 'sessions', 'overtime_minutes', 'source', 'note'];
+    }
+
+    protected function auditDate(): ?string
+    {
+        return $this->date?->toDateString() ?? (string) ($this->getRawOriginal('date') ?: null);
+    }
 
     protected function casts(): array
     {

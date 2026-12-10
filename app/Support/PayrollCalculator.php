@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Enums\AttendanceStatus;
 use App\Enums\PayrollStatus;
 use App\Models\Attendance;
+use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Models\Loan;
 use App\Models\LoanRepayment;
@@ -42,7 +43,7 @@ class PayrollCalculator
         $month = $month->copy()->startOfMonth();
         $rules = Setting::payrollRules();
 
-        return DB::transaction(function () use ($month, $by, $rules, $resetEdits): PayrollRun {
+        return AuditLog::during('recalculate', fn (): PayrollRun => DB::transaction(function () use ($month, $by, $rules, $resetEdits): PayrollRun {
             $run = PayrollRun::query()->whereDate('month', $month->toDateString())->first()
                 ?? PayrollRun::create([
                     'month' => $month->toDateString(),
@@ -54,6 +55,7 @@ class PayrollCalculator
             abort_unless($run->isDraft(), 409, __('This payroll is finalized. Reopen it to make changes.'));
 
             $run->update(['rules' => $rules]);
+            $before = ['net_pay' => (int) $run->lines()->sum('net_pay'), 'overtime_amount' => (int) $run->lines()->sum('overtime_amount'), 'lines' => $run->lines()->count()];
             if ($resetEdits) {
                 $run->lines()->delete();
             }
@@ -69,8 +71,15 @@ class PayrollCalculator
 
             $run->lines()->whereNotIn('id', $keep)->delete();
 
+            // One entry for the whole recalculation, with the sheet's totals before and after.
+            $after = ['net_pay' => (int) $run->lines()->sum('net_pay'), 'overtime_amount' => (int) $run->lines()->sum('overtime_amount'), 'lines' => $run->lines()->count()];
+            $changes = collect($after)->filter(fn (int $value, string $key) => $value !== $before[$key])->map(fn (int $value, string $key) => [$before[$key], $value])->all();
+            if ($changes !== [] || $resetEdits) {
+                AuditLog::write($run, 'recalculated', $changes + ($resetEdits ? ['note' => [null, __('Typed edits cleared')]] : []), null, $run->month->toDateString());
+            }
+
             return $run->fresh('lines');
-        });
+        }));
     }
 
     /**
@@ -203,7 +212,7 @@ class PayrollCalculator
      */
     public function finalize(PayrollRun $run, User $by): void
     {
-        DB::transaction(function () use ($run, $by): void {
+        AuditLog::during('finalize', fn () => DB::transaction(function () use ($run, $by): void {
             $monthEnd = $run->month->copy()->endOfMonth()->endOfDay();
 
             foreach ($run->lines()->with('employee')->get() as $line) {
@@ -231,7 +240,7 @@ class PayrollCalculator
             }
 
             $run->forceFill(['status' => PayrollStatus::Finalized, 'finalized_by' => $by->id, 'finalized_at' => now()])->save();
-        });
+        }));
     }
 
     /**

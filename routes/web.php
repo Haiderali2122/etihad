@@ -4,6 +4,7 @@ use App\Http\Controllers\ApprovalController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\AttendanceMachineController;
 use App\Http\Controllers\AttendanceSyncController;
+use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\BillPaymentController;
 use App\Http\Controllers\BookController;
@@ -296,6 +297,8 @@ Route::middleware('auth')->group(function () {
 
     // Owner only, and not in the sidebar: opened by typing /deletions.
     Route::get('deletions', [DeletionController::class, 'index'])->name('deletions.index');
+    // Owner only, and not in the sidebar: opened by typing /audit-log.
+    Route::get('audit-log', [AuditLogController::class, 'index'])->name('audit.index');
     Route::delete('records/{type}/{id}', [RecordDeletionController::class, 'destroy'])->whereNumber('id')->name('records.destroy');
     // Any record's details, read only; opened by clicking its row.
     Route::get('records/{type}/{id}', [RecordDetailController::class, 'show'])->whereNumber('id')->name('records.show');

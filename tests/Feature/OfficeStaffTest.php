@@ -63,6 +63,29 @@ class OfficeStaffTest extends TestCase
         $this->assertSame(30000, (int) $line->net_pay);
     }
 
+    public function test_office_staff_show_as_not_counted_on_the_sheet_and_are_found_on_the_time_pages(): void
+    {
+        $owner = User::factory()->owner()->create();
+        $office = Employee::factory()->create(['name' => 'Zeeshan Shani', 'monthly_salary' => 30000, 'office_staff' => true, 'joined_on' => null]);
+        Attendance::create(['employee_id' => $office->id, 'date' => '2026-11-18', 'status' => AttendanceStatus::Present, 'shift' => 'day',
+            'check_in' => '11:30', 'check_out' => null, 'source' => 'device']);
+
+        $this->actingAs($owner)->post(route('payroll.store'), ['month' => '2026-11'])->assertSessionHasNoErrors();
+        $run = PayrollRun::query()->sole();
+        // A line saved before the office-staff rule still holds missed punches: the sheet must not show them.
+        $run->lines()->update(['missing_punches' => 5]);
+
+        $this->actingAs($owner)->get(route('payroll.show', $run))->assertOk()
+            ->assertDontSee('Open the short shifts')
+            ->assertDontSee('5 missed punches');
+
+        foreach (['payroll.short-shift', 'payroll.overtime'] as $page) {
+            $this->actingAs($owner)->get(route($page, $run))->assertOk()
+                ->assertSee('Zeeshan Shani')
+                ->assertSee('Office staff — attendance not counted, paid in full');
+        }
+    }
+
     public function test_the_salaries_sheet_counts_sundays_in_the_days_paid(): void
     {
         $owner = User::factory()->owner()->create();

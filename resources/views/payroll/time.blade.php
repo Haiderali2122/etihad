@@ -54,6 +54,16 @@
             $has = $isOvertime ? ($rows->isNotEmpty() || $line->overtime_hours > 0) : ($rows->isNotEmpty() || $line->late_absent_days > 0);
             $shortMinutes = $late($rows) + $early($rows);
         @endphp
+        @if ($e->office_staff)
+            {{-- Office staff: paid in full, their attendance is not counted. --}}
+            <div class="card" id="line-{{ $line->id }}" data-emp data-has="0" data-search="{{ Str::lower($e->name.' '.$e->name_ur.' '.$e->code) }}" style="margin-bottom:10px">
+                <div class="card-b" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center">
+                    <b style="min-width:180px">{{ $e->localName() }} <span class="meta">{{ $e->code }}</span></b>
+                    <span class="meta">{{ __('Office staff — attendance not counted, paid in full') }}</span>
+                </div>
+            </div>
+            @continue
+        @endif
         <details class="card" id="line-{{ $line->id }}" data-emp data-has="{{ $has ? 1 : 0 }}" data-search="{{ Str::lower($e->name.' '.$e->name_ur.' '.$e->code) }}" style="margin-bottom:10px">
             <summary class="card-b" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;cursor:pointer">
                 <b style="min-width:180px">{{ $e->localName() }} <span class="meta">{{ $e->code }}</span></b>
@@ -130,12 +140,12 @@
                         c.hidden = !show; shown += show ? 1 : 0;
                     });
                     count.textContent = shown + ' / ' + cards.length;
-                    if (words.length && shown === 1) { cards.find(c => !c.hidden).open = true; }
+                    if (words.length && shown === 1) { const only1 = cards.find(c => !c.hidden); if ('open' in only1) { only1.open = true; } }
                 };
                 search.addEventListener('input', filter); only.addEventListener('change', filter);
                 // Opened from an amount on the salaries sheet: that person's card, open.
                 const target = location.hash && document.querySelector(location.hash);
-                if (target && target.matches('[data-emp]')) { target.hidden = false; target.open = true; setTimeout(() => target.scrollIntoView({ block: 'start' }), 50); }
+                if (target && target.matches('[data-emp]')) { target.hidden = false; if ('open' in target) { target.open = true; } setTimeout(() => target.scrollIntoView({ block: 'start' }), 50); }
                 filter();
                 if (target) { target.hidden = false; }
 

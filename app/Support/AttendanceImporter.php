@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Enums\AttendanceStatus;
 use App\Models\Attendance;
+use App\Models\AuditLog;
 use App\Models\Employee;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -27,6 +28,14 @@ class AttendanceImporter
      * @return array{saved: int, present: int, absent: int, skipped: int, unknown: list<string>, errors: list<string>, from: ?string, to: ?string}
      */
     public function import(string $path, float $standardHours, bool $overwrite = false): array
+    {
+        return AuditLog::during('import', fn (): array => $this->importFile($path, $standardHours, $overwrite));
+    }
+
+    /**
+     * @return array{saved: int, present: int, absent: int, skipped: int, unknown: list<string>, errors: list<string>, from: ?string, to: ?string}
+     */
+    private function importFile(string $path, float $standardHours, bool $overwrite): array
     {
         ['columns' => $columns, 'rows' => $rows] = $this->read($path);
         $result = ['saved' => 0, 'present' => 0, 'absent' => 0, 'skipped' => 0, 'unknown' => [], 'errors' => [], 'from' => null, 'to' => null];

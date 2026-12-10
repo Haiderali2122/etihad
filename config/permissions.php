@@ -73,6 +73,7 @@ return [
         'manage-settings' => 'Change settings and daily limit',
         'users.manage' => 'Manage users, roles and permissions',
         'deletions.view' => 'View the deletion log',
+        'audit.view' => 'View the audit log of attendance and salary changes',
     ],
 
 ];

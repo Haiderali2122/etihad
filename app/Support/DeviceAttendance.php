@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Enums\AttendanceStatus;
 use App\Models\Attendance;
 use App\Models\AttendanceDevice;
+use App\Models\AuditLog;
 use App\Models\Designation;
 use App\Models\DevicePunch;
 use App\Models\DeviceUser;
@@ -193,6 +194,11 @@ class DeviceAttendance
      * on; by default the person's shift.
      */
     public function syncDay(Employee $employee, string $date, ?string $kind = null): void
+    {
+        AuditLog::unlessSet('machine', fn () => $this->rebuildDay($employee, $date, $kind));
+    }
+
+    private function rebuildDay(Employee $employee, string $date, ?string $kind): void
     {
         if (blank($employee->device_code)) {
             return;
