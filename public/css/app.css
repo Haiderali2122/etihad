@@ -603,3 +603,7 @@ input[list]::-webkit-calendar-picker-indicator{opacity:0}
 /* A row opened by a link to it (e.g. a day from the overtime page) stands out. */
 tr:target>td{background:var(--warn-bg,#fff7e0);box-shadow:inset 0 0 0 9999px rgba(255,196,0,.12)}
 tr:target{scroll-margin-top:90px}
+/* A table cell that opens a page wherever it is clicked (e.g. Late and Overtime on the salaries sheet). */
+.cell-linked{position:relative;cursor:pointer}
+.cell-linked:hover{filter:brightness(.96);outline:2px solid var(--line-2,#c9d2e3);outline-offset:-2px}
+.cell-link{position:absolute;inset:0;z-index:1}

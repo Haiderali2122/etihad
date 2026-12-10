@@ -32,7 +32,8 @@ class PayrollOvertimeEditTest extends TestCase
         $perHour = $line->overtime_amount / 10;
         $netBefore = (int) $line->net_pay;
 
-        $this->actingAs($owner)->get(route('payroll.show', $run))->assertOk()->assertSee(route('payroll.overtime', $run).'#line-'.$line->id, false);
+        $this->actingAs($owner)->get(route('payroll.show', $run))->assertOk()->assertSee(route('payroll.overtime', $run).'#line-'.$line->id, false)
+            ->assertSeeInOrder(['Already taken', 'Late', 'Overtime'])->assertSee('class="cell-link" href="'.route('payroll.overtime', $run).'#line-'.$line->id.'"', false);
         // The sidebar opens both pages for the latest month.
         $this->actingAs($owner)->get(route('dashboard'))->assertSee('href="'.route('payroll.overtime', $run).'"', false)->assertSee('href="'.route('payroll.short-shift', $run).'"', false);
         $this->actingAs($owner)->get(route('payroll.overtime', $run))->assertOk()->assertSee('Kashif')->assertSee('data-field="overtime_hours"', false)

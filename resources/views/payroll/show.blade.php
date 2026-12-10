@@ -67,9 +67,9 @@
         <div class="tbl-wrap"><table class="pay-grid">
             <thead><tr>
                 <th>{{ __('Employee') }}</th><th class="r">{{ __('Salary') }}</th><th class="r">{{ __('Per day') }}</th><th class="r">{{ __('Days paid') }}</th>
-                <th class="r">{{ __('Earned') }}</th><th class="r" style="background:var(--bad-bg);color:var(--bad)">{{ __('Late') }}<div class="meta">{{ __('Missed punches · days absent for it') }}</div></th><th class="r" style="background:var(--good-bg);color:var(--good)">{{ __('Overtime') }}</th>
+                <th class="r">{{ __('Earned') }}</th><th class="r">{{ __('Already taken') }}</th><th class="r" style="background:var(--bad-bg);color:var(--bad)">{{ __('Late') }}<div class="meta">{{ __('Missed punches · days absent for it') }}</div></th><th class="r" style="background:var(--good-bg);color:var(--good)">{{ __('Overtime') }}</th>
                 <th class="r">{{ __('Advance salary') }}</th><th class="r">{{ __('Loan') }}</th>
-                <th class="r">{{ __('Remaining salary') }}</th><th class="r">{{ __('Already taken') }}</th><th class="r">{{ __('Give now') }}</th><th></th>
+                <th class="r">{{ __('Remaining salary') }}</th><th class="r">{{ __('Give now') }}</th><th></th>
             </tr></thead>
             <tbody>
             @forelse ($lines as $line)
@@ -82,15 +82,6 @@
                     <td class="r num">{{ number_format($line->dailyRate()) }}<div class="meta">{{ __(':s ÷ :d days', ['s' => number_format($line->monthly_salary), 'd' => $line->days_in_month]) }}</div></td>
                     <td class="r num"><b>{{ \App\Models\InventoryItem::qty($daysPaid) }}</b>@if ($line->employee?->office_staff)<div class="meta">{{ __('Office staff — full salary') }}</div>@endif<div class="meta">{{ __('incl. Sundays') }} · {{ __(':p present', ['p' => \App\Models\InventoryItem::qty($line->present_days)]) }} · {{ __(':l leave, :o off', ['l' => \App\Models\InventoryItem::qty($line->leave_days), 'o' => \App\Models\InventoryItem::qty($line->off_days)]) }}@if ($line->unmarked_days) · <span style="color:var(--warn)">{{ __(':n unmarked', ['n' => $line->unmarked_days]) }}</span>@endif</div></td>
                     <td class="r num"><b>{{ number_format($line->monthly_salary - $line->absence_deduction) }}</b><div class="meta">{{ __(':a absent', ['a' => \App\Models\InventoryItem::qty($line->absent_days)]) }}</div></td>
-                    <td class="r num" style="white-space:nowrap" @style(['background:var(--bad-bg)' => $line->late_minutes > 0 || $line->missing_punches > 0])><b @style(['color:var(--bad)' => $line->late_minutes > 0])>{{ \App\Models\Attendance::hm($line->late_minutes) }}</b>@if ($line->missing_punches)<div class="meta" style="color:var(--warn)">{{ trans_choice(':count missed punch|:count missed punches', $line->missing_punches) }}</div>@endif
-                        @if ($line->late_absent_days)<div class="meta">{{ __(':n days absent', ['n' => \App\Models\InventoryItem::qty($line->late_absent_days)]) }}</div>@endif
-                        <div class="meta"><a href="{{ route('payroll.short-shift', $run) }}#line-{{ $line->id }}" title="{{ __('Open the short shifts') }}">@if ($line->lateDeduction())−{{ number_format($line->lateDeduction()) }}@else{{ __('Details') }}@endif</a></div></td>
-                    <td class="r num" style="white-space:nowrap" @style(['background:var(--good-bg)' => $line->overtime_amount > 0])><a href="{{ route('payroll.overtime', $run) }}#line-{{ $line->id }}" title="{{ __('Open the overtime') }}" style="text-decoration:none"><b @style(['color:var(--good)' => $line->overtime_amount > 0])>+{{ number_format($line->overtime_amount) }}</b></a>
-                        <div class="meta">{{ \App\Models\InventoryItem::qty($line->overtime_hours) }} h</div>
-                        @if ($line->overtime_overridden)<div class="meta" style="color:var(--warn)">{{ __('Attendance: :h h', ['h' => \App\Models\InventoryItem::qty($line->counted_overtime_hours)]) }}</div>@endif</td>
-                    <td class="r num">−{{ number_format($line->advances_deducted) }}</td>
-                    <td class="r">@if ($editable)<input class="select pay-in" type="number" min="0" step="10" name="lines[{{ $line->id }}][loan_deducted]" value="{{ old("lines.{$line->id}.loan_deducted", $line->loan_deducted) }}"  aria-label="{{ __('Loan instalment') }}">@else<span class="num">−{{ number_format($line->loan_deducted) }}</span>@endif</td>
-                    <td class="r num"><b @style(['color:var(--bad)' => $line->net_pay < 0]) data-net-cell>Rs {{ number_format($line->net_pay) }}</b></td>
                     <td class="r">
                         @if ($line->employee?->is_foreman)
                             <span class="num" data-kept>{{ number_format($line->taken_from_foreman) }}</span><div class="meta">{{ __('kept of the cash') }}</div>
@@ -101,6 +92,17 @@
                             <span class="num">−{{ number_format($line->taken_from_foreman) }}</span>
                         @endif
                     </td>
+                    <td class="r num cell-linked" @style(['white-space:nowrap', 'background:var(--bad-bg)' => $line->late_minutes > 0 || $line->missing_punches > 0])><b @style(['color:var(--bad)' => $line->late_minutes > 0])>{{ \App\Models\Attendance::hm($line->late_minutes) }}</b>@if ($line->missing_punches)<div class="meta" style="color:var(--warn)">{{ trans_choice(':count missed punch|:count missed punches', $line->missing_punches) }}</div>@endif
+                        @if ($line->late_absent_days)<div class="meta">{{ __(':n days absent', ['n' => \App\Models\InventoryItem::qty($line->late_absent_days)]) }}</div>@endif
+                        @if ($line->lateDeduction())<div class="meta" style="color:var(--bad)">−{{ number_format($line->lateDeduction()) }}</div>@endif
+                        <a class="cell-link" href="{{ route('payroll.short-shift', $run) }}#line-{{ $line->id }}" title="{{ __('Open the short shifts') }}" aria-label="{{ __('Open the short shifts') }}"></a></td>
+                    <td class="r num cell-linked" @style(['white-space:nowrap', 'background:var(--good-bg)' => $line->overtime_amount > 0])><b @style(['color:var(--good)' => $line->overtime_amount > 0])>+{{ number_format($line->overtime_amount) }}</b>
+                        <div class="meta">{{ \App\Models\InventoryItem::qty($line->overtime_hours) }} h</div>
+                        @if ($line->overtime_overridden)<div class="meta" style="color:var(--warn)">{{ __('Attendance: :h h', ['h' => \App\Models\InventoryItem::qty($line->counted_overtime_hours)]) }}</div>@endif
+                        <a class="cell-link" href="{{ route('payroll.overtime', $run) }}#line-{{ $line->id }}" title="{{ __('Open the overtime') }}" aria-label="{{ __('Open the overtime') }}"></a></td>
+                    <td class="r num">−{{ number_format($line->advances_deducted) }}</td>
+                    <td class="r">@if ($editable)<input class="select pay-in" type="number" min="0" step="10" name="lines[{{ $line->id }}][loan_deducted]" value="{{ old("lines.{$line->id}.loan_deducted", $line->loan_deducted) }}"  aria-label="{{ __('Loan instalment') }}">@else<span class="num">−{{ number_format($line->loan_deducted) }}</span>@endif</td>
+                    <td class="r num"><b @style(['color:var(--bad)' => $line->net_pay < 0]) data-net-cell>Rs {{ number_format($line->net_pay) }}</b></td>
                     <td class="r num"><b data-give>Rs {{ number_format($line->giveNow()) }}</b></td>
                     <td class="r" style="white-space:nowrap">
                         {{-- Saves what was typed (e.g. what he already took) and opens his slip to hand over. --}}
@@ -115,9 +117,9 @@
             @if ($lines->isNotEmpty())
                 <tfoot><tr>
                     <td>{{ __('Total') }}</td><td class="r num">{{ number_format($totals['salary']) }}</td><td></td><td></td>
-                    <td class="r num">{{ number_format($totals['salary'] - $totals['absence']) }}</td><td class="r num">{{ \App\Models\Attendance::hm((int) $lines->sum('late_minutes')) }}<div class="meta" id="lateTotal">@if ($totals['late'])−{{ number_format($totals['late']) }}@endif</div></td><td class="r num"><a href="{{ route('payroll.overtime', $run) }}" style="text-decoration:none"><b style="color:var(--good)" id="otTotal">+{{ number_format($totals['overtime']) }}</b></a></td><td class="r num">−{{ number_format($totals['advances']) }}</td>
+                    <td class="r num">{{ number_format($totals['salary'] - $totals['absence']) }}</td><td class="r num">−{{ number_format($totals['taken']) }}</td><td class="r num">{{ \App\Models\Attendance::hm((int) $lines->sum('late_minutes')) }}<div class="meta" id="lateTotal">@if ($totals['late'])−{{ number_format($totals['late']) }}@endif</div></td><td class="r num"><a href="{{ route('payroll.overtime', $run) }}" style="text-decoration:none"><b style="color:var(--good)" id="otTotal">+{{ number_format($totals['overtime']) }}</b></a></td><td class="r num">−{{ number_format($totals['advances']) }}</td>
                     <td class="r num">−{{ number_format($totals['loans']) }}</td>
-                    <td class="r num" id="netTotal">Rs {{ number_format($totals['net']) }}</td><td class="r num">−{{ number_format($totals['taken']) }}</td><td class="r num"><b id="giveTotal">Rs {{ number_format($totals['net'] - $totals['taken']) }}</b></td><td></td>
+                    <td class="r num" id="netTotal">Rs {{ number_format($totals['net']) }}</td><td class="r num"><b id="giveTotal">Rs {{ number_format($totals['net'] - $totals['taken']) }}</b></td><td></td>
                 </tr></tfoot>
             @endif
         </table></div>
