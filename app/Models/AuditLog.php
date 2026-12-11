@@ -20,7 +20,7 @@ class AuditLog extends Model
     public const Sources = ['hand', 'machine', 'shift_move', 'import', 'recalculate', 'finalize', 'system'];
 
     /** Fields that move money: shown highlighted in the log. */
-    public const MoneyFields = ['overtime_minutes', 'overtime_hours', 'overtime_amount', 'late_absent_days', 'bonus', 'other_deduction', 'loan_deducted', 'net_pay', 'status'];
+    public const MoneyFields = ['overtime_minutes', 'overtime_hours', 'overtime_amount', 'late_absent_days', 'bonus', 'other_deduction', 'loan_deducted', 'net_pay', 'status', 'monthly_salary', 'office_staff', 'always_present', 'is_active', 'joined_on', 'left_on'];
 
     /** What is changing records right now, set around machine syncs and recalculations. */
     protected static ?string $currentSource = null;
@@ -117,6 +117,11 @@ class AuditLog extends Model
     public function isAttendance(): bool
     {
         return $this->subject_type === (new Attendance)->getMorphClass();
+    }
+
+    public function isEmployee(): bool
+    {
+        return $this->subject_type === (new Employee)->getMorphClass();
     }
 
     public function isPayrollLine(): bool
@@ -218,6 +223,12 @@ class AuditLog extends Model
             'other_deduction' => __('Other deduction'),
             'taken_from_foreman' => __('Already taken'),
             'net_pay' => __('Net pay'),
+            'monthly_salary' => __('Monthly salary'),
+            'office_staff' => __('Office staff (attendance not counted, full salary)'),
+            'always_present' => __('Does not use the attendance machine'),
+            'is_active' => __('Active'),
+            'joined_on' => __('Joined on'),
+            'left_on' => __('Left on'),
             default => __(ucfirst(str_replace('_', ' ', $field))),
         };
     }
@@ -232,6 +243,9 @@ class AuditLog extends Model
         }
 
         return match ($field) {
+            'office_staff', 'always_present', 'is_active' => $value ? __('Yes') : __('No'),
+            'monthly_salary' => 'Rs '.number_format((int) $value),
+            'joined_on', 'left_on' => substr((string) $value, 0, 10),
             'status' => AttendanceStatus::tryFrom((string) $value)?->label() ?? (string) $value,
             'shift' => $value === Attendance::NightShift ? __('Night') : __('Day'),
             'check_in', 'check_out' => substr((string) $value, 0, 5),

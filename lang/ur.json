@@ -2084,5 +2084,11 @@
     "Typed edits cleared": "ہاتھ کی تبدیلیاں ختم کی گئیں",
     "View the audit log of attendance and salary changes": "حاضری اور تنخواہ کی تبدیلیوں کا ریکارڈ دیکھیں",
     "What changed": "کیا بدلا",
-    "Who": "کس نے"
+    "Who": "کس نے",
+    "Office staff — attendance not counted, full salary (no absences, late, missed clock-in/out or overtime)": "دفتر کا عملہ — حاضری شمار نہیں، پوری تنخواہ (غیر حاضری، دیر، کلاک اِن / کلاک آؤٹ اور اوور ٹائم شمار نہیں)",
+    "Office staff (attendance not counted, full salary)": "دفتر کا عملہ (حاضری شمار نہیں، پوری تنخواہ)",
+    "Does not use the attendance machine": "حاضری مشین استعمال نہیں کرتا",
+    "Staff records": "عملے کا ریکارڈ",
+    "Staff record": "عملے کا ریکارڈ",
+    "Every change to attendance, the salaries sheet and staff pay settings: the old and new value, who made it and when.": "حاضری، تنخواہ شیٹ اور عملے کی تنخواہ کی ترتیبات میں ہر تبدیلی: پرانی اور نئی قیمت، کس نے اور کب کی۔"
 }

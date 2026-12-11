@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Attendance;
 use App\Models\AuditLog;
+use App\Models\Employee;
 use App\Models\PayrollLine;
 use App\Models\PayrollRun;
 use App\Models\User;
@@ -24,7 +25,7 @@ class AuditLogController extends Controller
         abort_unless($request->user()?->isOwner() && $request->user()->can('audit.view'), 403);
 
         $filters = [
-            'type' => in_array($request->query('type'), ['attendance', 'salary', 'overtime'], true) ? $request->query('type') : 'all',
+            'type' => in_array($request->query('type'), ['attendance', 'salary', 'overtime', 'staff'], true) ? $request->query('type') : 'all',
             'by' => in_array($request->query('by'), ['all', 'machine'], true) ? $request->query('by') : 'people',
             'user' => $request->integer('user') ?: null,
             'q' => trim((string) $request->query('q', '')),
@@ -35,6 +36,7 @@ class AuditLogController extends Controller
         $query = AuditLog::query()
             ->when($filters['type'] === 'attendance', fn (Builder $q) => $q->where('subject_type', (new Attendance)->getMorphClass()))
             ->when($filters['type'] === 'salary', fn (Builder $q) => $q->whereIn('subject_type', [(new PayrollLine)->getMorphClass(), (new PayrollRun)->getMorphClass()]))
+            ->when($filters['type'] === 'staff', fn (Builder $q) => $q->where('subject_type', (new Employee)->getMorphClass()))
             ->when($filters['type'] === 'overtime', fn (Builder $q) => $q->where(fn (Builder $w) => $w
                 ->whereNotNull('diff->overtime_minutes')->orWhereNotNull('diff->overtime_hours')->orWhereNotNull('diff->overtime_amount')))
             ->when($filters['by'] === 'people', fn (Builder $q) => $q->where('source', '!=', 'machine'))

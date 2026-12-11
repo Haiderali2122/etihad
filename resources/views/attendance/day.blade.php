@@ -83,7 +83,7 @@
                     <td class="num att-late" style="white-space:nowrap" data-late>{{ $r ? \App\Models\Attendance::hm($r->lateMinutes()) : '—' }}</td>
                     <td class="num att-early" style="white-space:nowrap" data-early>{{ $r && ! $e->office_staff ? \App\Models\Attendance::hm($r->earlyMinutes()) : '—' }}</td>
                     <td class="num" style="white-space:nowrap" data-worked>{{ $worked ?? '—' }}</td>
-                    <td>@if ($e->office_staff)<input class="att-ot" type="hidden" value=""><span class="muted" title="{{ __('Office staff — no overtime and no early leaving counted') }}">{{ __('Office') }}</span>@else<input class="select att-ot" type="number" step="any" min="0" max="48" name="rows[{{ $e->id }}][overtime_hours]" value="{{ $old('overtime_hours', $r && $r->overtime_minutes ? round($r->overtime_minutes / 60, 2) : null) }}" style="width:90px" aria-label="{{ __('Overtime (hours)') }}">@endif</td>
+                    <td>@if ($e->office_staff)<input class="att-ot" type="hidden" value=""><span class="muted" title="{{ __('Office staff — attendance not counted, full salary (no absences, late, missed clock-in/out or overtime)') }}">{{ __('Office') }}</span>@else<input class="select att-ot" type="number" step="any" min="0" max="48" name="rows[{{ $e->id }}][overtime_hours]" value="{{ $old('overtime_hours', $r && $r->overtime_minutes ? round($r->overtime_minutes / 60, 2) : null) }}" style="width:90px" aria-label="{{ __('Overtime (hours)') }}">@endif</td>
                     <td style="min-width:140px">
                         @if ($r && $r->sessions)
                             {{-- The machine's punches paired in order: each line is one in and its out. --}}

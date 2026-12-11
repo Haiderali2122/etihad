@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsChanges;
 use App\Models\Concerns\RecordsDeletion;
 use Database\Factories\EmployeeFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -19,7 +20,32 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Employee extends Model
 {
     /** @use HasFactory<EmployeeFactory> */
-    use HasFactory, RecordsDeletion;
+    use HasFactory, RecordsChanges, RecordsDeletion;
+
+    /**
+     * Changes to the fields that decide pay are kept in the audit log.
+     *
+     * @return list<string>
+     */
+    public function auditFields(): array
+    {
+        return ['monthly_salary', 'office_staff', 'always_present', 'is_active', 'joined_on', 'left_on', 'shift'];
+    }
+
+    /**
+     * Only changes to an existing staff record are logged; adding or removing someone has its own records.
+     *
+     * @param  array<string, array{0: mixed, 1: mixed}>  $changes
+     */
+    protected function audits(string $event, array $changes): bool
+    {
+        return $event === 'updated';
+    }
+
+    protected function auditEmployeeId(): ?int
+    {
+        return $this->getKey();
+    }
 
     protected function casts(): array
     {

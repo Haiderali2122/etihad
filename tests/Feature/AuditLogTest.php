@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\AttendanceStatus;
 use App\Models\Attendance;
 use App\Models\AuditLog;
+use App\Models\Designation;
 use App\Models\Employee;
 use App\Models\PayrollRun;
 use App\Models\Role;
@@ -95,6 +96,29 @@ class AuditLogTest extends TestCase
         $this->assertSame('machine', AuditLog::query()->sole()->source);
         $this->actingAs($owner)->get(route('audit.index'))->assertOk()->assertDontSee('Machine Man');
         $this->actingAs($owner)->get(route('audit.index', ['by' => 'machine']))->assertOk()->assertSee('Machine Man')->assertSee('Attendance machine');
+    }
+
+    public function test_making_someone_office_staff_or_changing_their_salary_is_logged(): void
+    {
+        $owner = User::factory()->owner()->create();
+        $manager = User::factory()->create(['name' => 'Manager Sahib', 'role_id' => Role::factory()->create(['permissions' => ['staff.view', 'staff.manage']])->id]);
+        Designation::factory()->create(['name' => 'Helper']);
+        $employee = Employee::factory()->create(['name' => 'Kashif', 'designation' => 'Helper', 'monthly_salary' => 30000, 'office_staff' => false]);
+
+        $this->actingAs($manager)->put(route('employees.update', $employee), [
+            ...$employee->only(['code', 'name', 'designation', 'shift']), 'monthly_salary' => 35000, 'is_active' => '1', 'office_staff' => '1',
+        ])->assertSessionHasNoErrors();
+
+        $log = AuditLog::query()->sole();
+        $this->assertSame($manager->id, $log->user_id);
+        $this->assertSame($employee->id, $log->employee_id);
+        $this->assertEquals([0, 1], array_map('intval', $log->diff['office_staff']));
+        $this->assertEquals([30000, 35000], array_map('intval', $log->diff['monthly_salary']));
+
+        $this->actingAs($owner)->get(route('audit.index', ['type' => 'staff']))->assertOk()
+            ->assertSee('Manager Sahib')->assertSee('Staff record')->assertSee(route('employees.show', $employee), false)
+            ->assertSeeInOrder(['Monthly salary', 'Rs 30,000', 'Rs 35,000'])
+            ->assertSeeInOrder(['Office staff (attendance not counted, full salary)', 'No', 'Yes']);
     }
 
     public function test_only_the_owner_can_open_it_and_it_is_not_in_the_menu(): void

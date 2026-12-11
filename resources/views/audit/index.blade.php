@@ -1,5 +1,5 @@
 <x-layouts.app :title="__('Audit log')">
-    <x-page-head :title="__('Audit log')" :subtitle="__('Every change to attendance and to the salaries sheet: the old and new value, who made it and when.')" />
+    <x-page-head :title="__('Audit log')" :subtitle="__('Every change to attendance, the salaries sheet and staff pay settings: the old and new value, who made it and when.')" />
 
     <div class="grid g4" style="margin-bottom:16px">
         <x-kpi icon="clock" tone="warn" :label="__('Overtime added by hand')" :foot="__('In the entries shown, not counting the machine')">{{ \App\Models\Attendance::hm($overtimeAdded) }}</x-kpi>
@@ -10,7 +10,7 @@
     <div class="card">
         <div class="toolbar">
             <div class="tabs" role="tablist">
-                @foreach (['all' => __('All'), 'overtime' => __('Overtime'), 'attendance' => __('Attendance'), 'salary' => __('Salaries sheet')] as $key => $label)
+                @foreach (['all' => __('All'), 'overtime' => __('Overtime'), 'attendance' => __('Attendance'), 'salary' => __('Salaries sheet'), 'staff' => __('Staff records')] as $key => $label)
                     <a href="{{ route('audit.index', array_filter(['type' => $key] + $filters)) }}" @class(['tab', 'on' => $filters['type'] === $key]) style="text-decoration:none">{{ $label }}</a>
                 @endforeach
             </div>
@@ -43,6 +43,7 @@
                     [$record, $href] = match (true) {
                         $log->isAttendance() => [__('Attendance').' · '.$log->date?->format('j M Y'), $date ? route('attendance.day', ['date' => $date]).'#emp-'.$log->employee_id : null],
                         $log->isPayrollLine() => [__('Salary').' · '.$log->date?->format('M Y'), $run ? route('payroll.overtime', $run).'#line-'.$log->subject_id : null],
+                        $log->isEmployee() => [__('Staff record'), $log->employee ? route('employees.show', $log->employee) : null],
                         default => [__('Salaries sheet').' · '.$log->date?->format('M Y'), $run ? route('payroll.show', $run) : null],
                     };
                 @endphp
