@@ -541,6 +541,7 @@ class AuthAccessE2ETest extends TestCase
                     'payrollRun' => PayrollRun::factory()->create(),
                     'plateJob' => PlateJob::factory()->create(),
                     'processor' => Party::factory()->kind(PartyKind::PlateProcessor)->create(),
+                    'supplier' => Party::factory()->create(),
                     'purchase' => Purchase::factory()->create(),
                     'foremanCash' => ForemanCash::factory()->create(),
                     'sale' => Sale::factory()->create(),
