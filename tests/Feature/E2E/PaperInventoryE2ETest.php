@@ -135,7 +135,9 @@ class PaperInventoryE2ETest extends TestCase
         $this->get(route('godowns.index'))->assertOk()->assertSee('No godowns yet');
         $this->get(route('inventory.index'))->assertOk()->assertSee('No items yet');
         $this->get(route('inventory-issues.create'))->assertOk()->assertSee('Nothing in stock to move out');
-        $this->get(route('purchases.create'))->assertOk()->assertSee('Add an item first');
+        // With no items yet, Add purchase still opens: a new item is typed straight into a row.
+        $this->get(route('purchases.create'))->assertOk()->assertSee('name="items[0][item]"', false);
+        $this->get(route('suppliers.index'))->assertOk()->assertSee('No suppliers yet');
     }
 
     public function test_purchases_link_redirects_to_inventory_purchases_tab(): void

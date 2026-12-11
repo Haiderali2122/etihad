@@ -4,10 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Enums\PartyKind;
 use App\Http\Requests\StoreMaterialPurchaseRequest;
+use App\Http\Requests\StorePurchaseBillRequest;
 use App\Http\Requests\StorePurchaseRequest;
 use App\Models\InventoryCategory;
+use App\Models\InventoryItem;
 use App\Models\Party;
 use App\Models\Purchase;
+use App\Models\SupplierPayment;
+use App\Support\ItemPicker;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -15,16 +19,66 @@ use Illuminate\View\View;
 
 class PurchaseController extends Controller
 {
+    /**
+     * Add purchase: one supplier's bill, a row per item (typed or picked) with its quantity and rate, like Add
+     * expense. ?item= starts the first row with that item, ?supplier= fills in the supplier.
+     */
     public function create(Request $request): View
     {
+        $items = InventoryItem::query()->active()->with('category')
+            ->whereHas('category', fn ($q) => $q->active())->orderBy('name')->get();
+        $labels = ItemPicker::labels($items);
+        $start = $items->firstWhere('id', $request->integer('item'));
+        $rates = Purchase::query()->notRejected()->orderBy('purchased_on')->orderBy('id')->pluck('rate', 'inventory_item_id');
+
         return view('purchases.create', [
             'parties' => Party::query()->active()->where('kind', '!=', PartyKind::Press)->orderBy('name')->get(),
-            'categories' => InventoryCategory::query()->active()
-                ->with(['items' => fn ($q) => $q->active()->orderBy('name')])
-                ->orderBy('name')->get()
-                ->filter(fn (InventoryCategory $c) => $c->items->isNotEmpty()),
-            'itemId' => $request->integer('item') ?: null,
+            'labels' => $labels,
+            // The rate last paid for each item fills in when it is picked.
+            'lastRates' => collect($labels)->map(fn (InventoryItem $item) => (float) ($rates[$item->id] ?? 0))->filter()->all(),
+            'startItem' => $start ? (string) array_search($start, $labels, true) : null,
+            'supplierId' => $request->integer('supplier') ?: null,
         ]);
+    }
+
+    /**
+     * One supplier's bill: each row becomes a purchase (into stock) of the item with that name, made under
+     * "General" the first time; all rows share one receipt number. Money paid now comes off the manager's cash
+     * once and goes on this bill first.
+     */
+    public function storeBill(StorePurchaseBillRequest $request): RedirectResponse
+    {
+        $data = $request->validated();
+        $attachment = $this->storeAttachment($request, 'purchases');
+
+        $purchases = DB::transaction(function () use ($data, $attachment, $request) {
+            $purchases = collect($data['items'])->map(fn (array $row) => Purchase::create([
+                'purchased_on' => $data['purchased_on'], 'party_id' => $data['party_id'],
+                'inventory_item_id' => ItemPicker::findOrCreateForPurchase($row['item'])->getKey(),
+                'quantity' => $row['quantity'], 'rate' => $row['rate'],
+                'amount' => (int) round((float) $row['quantity'] * (float) $row['rate']),
+                'bill_no' => $data['bill_no'] ?? null, 'note' => $data['note'] ?? null,
+                'attachment' => $attachment, 'created_by' => $request->user()->id,
+            ]));
+            $receiptNo = 'PB-'.str_pad((string) $purchases->first()->id, 5, '0', STR_PAD_LEFT);
+            Purchase::query()->whereKey($purchases->pluck('id'))->update(['receipt_no' => $receiptNo]);
+
+            $paid = min((int) ($data['paid_now'] ?? 0), (int) $purchases->sum(fn (Purchase $p) => $p->fresh()->unpaid()));
+            if ($paid > 0) {
+                SupplierPayment::create([
+                    'party_id' => $data['party_id'], 'kind' => SupplierPayment::Payment, 'paid_on' => $data['purchased_on'],
+                    'amount' => $paid, 'note' => filled($data['bill_no'] ?? null) ? __('Bill :no', ['no' => $data['bill_no']]) : null,
+                    'created_by' => $request->user()->id,
+                ]);
+                SupplierPayment::applyFor((int) $data['party_id'], $purchases->pluck('id')->all());
+            }
+
+            return $purchases;
+        });
+
+        return redirect()->route('suppliers.show', $data['party_id'])->with('status', __('Purchase saved: :n items, Rs :total.', [
+            'n' => $purchases->count(), 'total' => number_format($purchases->sum('amount')),
+        ]));
     }
 
     /**

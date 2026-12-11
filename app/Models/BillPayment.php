@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * One payment, on one date, toward a Diesel / Glue / Ink bill or a plate job. A bill can be paid in parts; what
  * is not paid yet stays on it as unpaid. Each payment comes off the manager's cash in Cash-out.
  */
-#[Fillable(['payable_type', 'payable_id', 'processor_payment_id', 'paid_on', 'amount', 'note', 'created_by'])]
+#[Fillable(['payable_type', 'payable_id', 'processor_payment_id', 'supplier_payment_id', 'paid_on', 'amount', 'note', 'created_by'])]
 class BillPayment extends Model
 {
     /** @use HasFactory<BillPaymentFactory> */
@@ -60,11 +60,21 @@ class BillPayment extends Model
         return $this->belongsTo(ProcessorPayment::class);
     }
 
+    /**
+     * The money given to an inventory supplier that this part came from, when it did.
+     *
+     * @return BelongsTo<SupplierPayment, $this>
+     */
+    public function supplierPayment(): BelongsTo
+    {
+        return $this->belongsTo(SupplierPayment::class);
+    }
+
     public function cashOut(): ?array
     {
         $payable = $this->payable;
-        // Part of money given to a processor: that payment is in Cash-out once, for the whole amount.
-        if (! $payable || $this->processor_payment_id) {
+        // Part of money given to a processor or supplier: that payment is in Cash-out once, for the whole amount.
+        if (! $payable || $this->processor_payment_id || $this->supplier_payment_id) {
             return null;
         }
 
@@ -140,7 +150,7 @@ class BillPayment extends Model
 
     public function logsDeletion(): bool
     {
-        return ! $this->removedWithBill && ! $this->processor_payment_id;
+        return ! $this->removedWithBill && ! $this->processor_payment_id && ! $this->supplier_payment_id;
     }
 
     public function deletionLabel(): string

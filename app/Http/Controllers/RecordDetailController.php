@@ -23,6 +23,7 @@ use App\Models\Purchase;
 use App\Models\RimLoading;
 use App\Models\SalaryAdvance;
 use App\Models\Sale;
+use App\Models\SupplierPayment;
 use App\Models\User;
 use App\Models\YounusPayment;
 use BackedEnum;
@@ -63,6 +64,7 @@ class RecordDetailController extends Controller
         'paper-loan' => [PaperLoan::class, 'paper.view'],
         'khata-line' => [RimLoading::class, 'orders.view'],
         'processor-payment' => [ProcessorPayment::class, 'orders.view'],
+        'supplier-payment' => [SupplierPayment::class, 'purchases.view'],
         'younus-payment' => [YounusPayment::class, 'orders.view'],
         'contractor-job' => [ContractorJob::class, 'orders.view'],
         'contractor-payment' => [ContractorPayment::class, 'orders.view'],

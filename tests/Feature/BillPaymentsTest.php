@@ -85,7 +85,7 @@ class BillPaymentsTest extends TestCase
         $this->assertSame(0, BillPayment::query()->count());
     }
 
-    public function test_anything_bought_is_in_stock_before_it_is_paid_and_waits_on_the_unpaid_tab(): void
+    public function test_anything_bought_is_in_stock_before_it_is_paid_and_waits_with_the_suppliers(): void
     {
         $owner = User::factory()->owner()->create();
         $diesel = $this->category('Diesel');
@@ -108,9 +108,10 @@ class BillPaymentsTest extends TestCase
         $this->assertSame(65.0, $item->fresh()->balance());
         $this->assertTrue($general->fresh()->show_as_tab);
 
-        // The Unpaid tab comes first and lists both; the General tab shows the purchase.
-        $this->actingAs($owner)->get(route('inventory.index', ['tab' => 'unpaid']))->assertOk()
-            ->assertSeeInOrder(['Unpaid', 'Stock', 'Purchases'])->assertSee('Kali seyahi')->assertSee('Matti ka tail')
+        // The unpaid bills are listed on the Suppliers view (the old Unpaid tab goes there); the General tab shows the purchase.
+        $this->actingAs($owner)->get(route('inventory.index', ['tab' => 'unpaid']))->assertRedirect(route('suppliers.index'));
+        $this->actingAs($owner)->get(route('suppliers.index'))->assertOk()
+            ->assertSee('Unpaid bills')->assertSee('Kali seyahi')->assertSee('Matti ka tail')->assertSee('Ali Traders')
             ->assertSee('Rs '.number_format(370 * 280 + 150 * 200 + 65 * 7500));
         $this->actingAs($owner)->get(route('inventory.index', ['tab' => 'item-'.$item->id]))->assertOk()->assertSee('Kali seyahi')->assertSee('Ali Traders')
             ->assertSee(route('purchases.create', ['item' => $item->id]), false);
@@ -132,7 +133,6 @@ class BillPaymentsTest extends TestCase
         $twice = Purchase::query()->latest('id')->first();
         $this->actingAs($owner)->get(route('inventory.index', ['tab' => 'item-'.$item->id]))->assertOk()
             ->assertSee(route('records.destroy', ['purchase', $twice->id]), false)->assertDontSee('No bills yet');
-        $this->actingAs($owner)->get(route('inventory.index', ['tab' => 'unpaid']))->assertSee(route('records.destroy', ['purchase', $twice->id]), false);
         $this->actingAs($owner)->delete(route('records.destroy', ['purchase', $twice->id]), ['delete_note' => 'Entered twice'])->assertSessionHasNoErrors();
         $this->assertModelMissing($twice);
         $this->assertSame(65.0, $item->fresh()->balance());
@@ -322,7 +322,9 @@ class BillPaymentsTest extends TestCase
 
         $this->actingAs($owner)->patch(route('purchases.pay', $purchase), ['amount' => 1500, 'paid_on' => today()->subDay()->toDateString()])->assertSessionHasNoErrors();
         $this->actingAs($owner)->get(route('inventory.index', ['tab' => 'purchases']))->assertOk()
-            ->assertSee('Rs 2,500 unpaid')->assertSee('Pay all (Rs 2,500)')->assertSee(today()->subDay()->format('j M').': Rs 1,500');
+            ->assertSee('Rs 2,500 unpaid')->assertSee(today()->subDay()->format('j M').': Rs 1,500')
+            // Paying is done on the supplier's page now, not from the Purchases tab.
+            ->assertDontSee('Pay all (Rs 2,500)')->assertSee(route('suppliers.show', $purchase->party_id), false);
 
         $this->actingAs($owner)->post(route('purchases.pay-all'), ['paid_on' => today()->toDateString()])->assertSessionHasNoErrors();
         $this->assertTrue($purchase->refresh()->isFullyPaid());

@@ -106,7 +106,11 @@ class Purchase extends Model
             if ($category && $category->tracks_stock && ! $category->show_as_tab) {
                 $category->update(['show_as_tab' => true]);
             }
+            // An advance already given to the supplier pays the new bill.
+            SupplierPayment::applyFor((int) $purchase->party_id);
         });
+        // A bill removed: the supplier's money it used goes to their other bills, or back to advance.
+        static::deleted(fn (self $purchase) => SupplierPayment::applyFor((int) $purchase->party_id));
         // A payment's Cash-out line waits for the owner while the purchase does, and follows the decision.
         static::saved(function (self $purchase): void {
             if ($purchase->wasChanged('status')) {

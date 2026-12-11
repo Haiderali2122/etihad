@@ -34,6 +34,14 @@ class Party extends Model
     }
 
     /**
+     * @return HasMany<SupplierPayment, $this>
+     */
+    public function supplierPayments(): HasMany
+    {
+        return $this->hasMany(SupplierPayment::class);
+    }
+
+    /**
      * @return HasMany<Purchase, $this>
      */
     public function purchases(): HasMany

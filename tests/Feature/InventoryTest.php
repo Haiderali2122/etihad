@@ -126,7 +126,7 @@ class InventoryTest extends TestCase
         $party = Party::factory()->create();
 
         $this->actingAs($manager)->get(route('purchases.create'))->assertOk()
-            ->assertSee('name="item_name"', false)->assertSee('<option value="Black ink">', false)->assertDontSee('Choose item');
+            ->assertSee('name="items[0][item]"', false)->assertSee('<option value="Black ink">', false)->assertDontSee('Choose item');
 
         // A picked name and a brand-new name both work on Add purchase.
         $buy = fn (string $name) => $this->actingAs($manager)->post(route('purchases.store'), [

@@ -10,6 +10,7 @@ use App\Models\InventoryItem;
 use App\Models\MaterialBill;
 use App\Models\Purchase;
 use App\Models\Sale;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
@@ -17,11 +18,15 @@ use Illuminate\View\View;
 class InventoryController extends Controller
 {
     /**
-     * Inventory in tabs: everything still unpaid, stock on hand, purchases (stock in), items moved out, and a tab
+     * Inventory in tabs: stock on hand, purchases (stock in), items moved out, and a tab
      * for each material.
      */
-    public function index(Request $request): View
+    public function index(Request $request): View|RedirectResponse
     {
+        // Unpaid bills now live with the suppliers, who are paid from their own page.
+        if ($request->query('tab') === 'unpaid') {
+            return redirect()->route('suppliers.index');
+        }
         // Diesel, Glue, Ink and Raddi each have a tab for the category ("material-<category id>"); in any other category
         // each item has a tab of its own ("item-<item id>"), showing only that item.
         $materialTabs = InventoryCategory::query()->active()->where('show_as_tab', true)->inSidebar()->orderBy('name')->get();
@@ -33,7 +38,7 @@ class InventoryController extends Controller
         $tab = match (true) {
             $tabItem !== null => 'item-'.$tabItem->id,
             $material !== null => 'material-'.$material->id,
-            default => in_array($request->query('tab'), ['unpaid', 'stock', 'purchases', 'issues'], true) ? $request->query('tab') : 'stock',
+            default => in_array($request->query('tab'), ['stock', 'purchases', 'issues'], true) ? $request->query('tab') : 'stock',
         };
         // On an item's tab, only that item's records.
         $onlyItem = fn ($q) => $q->when($tabItem, fn ($q) => $q->where('inventory_item_id', $tabItem->id));
@@ -48,17 +53,9 @@ class InventoryController extends Controller
             ->get();
 
         $monthStart = now()->startOfMonth();
-        // Bought and not fully paid yet: purchases and material bills, oldest first.
-        $unpaidPurchases = Purchase::query()->notRejected()->whereColumn('paid_amount', '<', 'amount')->with(['party', 'item.category', 'payments'])
-            ->orderBy('purchased_on')->orderBy('id')->get();
-        $unpaidBills = MaterialBill::query()->whereColumn('paid_amount', '<', 'total')->with(['category', 'items', 'payments'])
-            ->orderBy('bill_on')->orderBy('id')->get();
 
         return view('inventory.index', [
             'tab' => $tab,
-            'unpaidPurchases' => $unpaidPurchases,
-            'unpaidBills' => $unpaidBills,
-            'unpaidTotal' => (int) $unpaidPurchases->sum(fn (Purchase $p) => $p->amount - $p->paid_amount) + (int) $unpaidBills->sum(fn (MaterialBill $b) => $b->total - $b->paid_amount),
             // Purchases of this tab's material made with Add purchase.
             'materialPurchases' => $material ? Purchase::query()->with(['party', 'item', 'payments'])->whereHas('item', fn ($q) => $q->where('inventory_category_id', $material->id))->tap($onlyItem)
                 ->latest('purchased_on')->latest('id')->limit(100)->get() : collect(),

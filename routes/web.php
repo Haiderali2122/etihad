@@ -53,6 +53,7 @@ use App\Http\Controllers\SalaryAdvanceController;
 use App\Http\Controllers\SaleController;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\StatDetailController;
+use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\WasteEntryController;
 use App\Http\Controllers\WorkOrderController;
@@ -171,6 +172,12 @@ Route::middleware('auth')->group(function () {
     Route::patch('inventory-issues/{inventoryIssue}/settle', [InventoryIssueController::class, 'settle'])->middleware('can:inventory.issue')->name('inventory-issues.settle');
     Route::redirect('purchases', 'inventory?tab=purchases')->name('purchases.index');
     Route::resource('purchases', PurchaseController::class)->only(['create', 'store'])->middleware('can:purchases.create');
+    Route::post('purchases/bill', [PurchaseController::class, 'storeBill'])->middleware('can:purchases.create')->name('purchases.store-bill');
+    // Inventory suppliers: the list, and each one's page with their bills, payments and advances.
+    Route::get('inventory/suppliers', [SupplierController::class, 'index'])->middleware('can:purchases.view')->name('suppliers.index');
+    Route::get('inventory/suppliers/{supplier}', [SupplierController::class, 'show'])->middleware('can:purchases.view')->name('suppliers.show');
+    Route::post('inventory/suppliers/{supplier}/pay', [SupplierController::class, 'pay'])->middleware('can:purchases.create')->name('suppliers.pay');
+    Route::post('inventory/suppliers/{supplier}/advance', [SupplierController::class, 'advance'])->middleware('can:purchases.create')->name('suppliers.advance');
     Route::get('plate-stock', [PlatePurchaseController::class, 'index'])->middleware('can:purchases.view')->name('plate-stock.index');
     Route::middleware('can:purchases.create')->group(function () {
         Route::get('plate-stock/create', [PlatePurchaseController::class, 'create'])->name('plate-stock.create');

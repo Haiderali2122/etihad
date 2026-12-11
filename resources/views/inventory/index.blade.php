@@ -2,7 +2,7 @@
     use App\Models\InventoryItem;
     $levelTone = ['ok' => 'good', 'low' => 'warn', 'out' => 'bad', 'none' => 'mute'];
     $levelLabel = ['ok' => __('OK'), 'low' => __('Low'), 'out' => __('Out of stock'), 'none' => __('No stock yet')];
-    $tabs = ['unpaid' => [__('Unpaid'), $unpaidPurchases->count() + $unpaidBills->count()], 'stock' => [__('Stock'), $items->count()], 'purchases' => [__('Purchases'), $purchaseCount], 'issues' => [__('Moved out'), $issueCount]];
+    $tabs = ['stock' => [__('Stock'), $items->count()], 'purchases' => [__('Purchases'), $purchaseCount], 'issues' => [__('Moved out'), $issueCount]];
 @endphp
 <x-layouts.app :title="$tabItem?->localName() ?? ($material ? $material->localName() : __('Inventory'))">
     @if ($errors->any())<div class="flash err" role="alert"><x-icon name="alert" />{{ $errors->first() }}</div>@endif
@@ -24,6 +24,7 @@
             @endcan
         </x-slot:actions>
     </x-page-head>
+    @include('inventory._switch', ['on' => 'items'])
 
     @if ($lowItems->isNotEmpty())
         <div class="alert"><x-icon name="alert" /><div>
@@ -189,7 +190,7 @@
                             <td>{{ $p->item->localName() }} <span class="meta">{{ InventoryItem::qty($p->quantity) }} {{ $p->item->unit }} × {{ number_format((float) $p->rate, 2) }}</span></td>
                             <td>{{ $p->party?->name }}</td>
                             <td class="r num"><b>Rs {{ number_format($p->amount) }}</b></td>
-                            <td>@if ($p->status->value === 'rejected')<span class="muted">—</span>@else @include('partials.bill-payments', ['payable' => $p, 'payUrl' => route('purchases.pay', $p), 'canPay' => auth()->user()->can('purchases.create')])@endif</td>
+                            <td>@if ($p->status->value === 'rejected')<span class="muted">—</span>@else @include('partials.bill-payments', ['payable' => $p, 'payUrl' => null, 'canPay' => false]) @if ($p->unpaid() > 0 && $p->party)<div><a class="meta" href="{{ route('suppliers.show', $p->party) }}">{{ __('Pay on the supplier\'s page') }}</a></div>@endif @endif</td>
                             <td class="r" style="white-space:nowrap">@include('partials.attachment', ['path' => $p->attachment])<a class="btn sm" href="{{ route('materials.receipt', $p) }}"><x-icon name="printer" />{{ __('Receipt') }}</a>@can('purchases.create')<x-delete-button :action="route('records.destroy', ['purchase', $p->id])" :confirm="$p->paid_amount > 0 ? __('Delete this purchase? Its payments are taken out of Cash-out too.') : __('Delete this purchase?')" :label="''" small aria-label="{{ __('Delete') }}" />@endcan</td>
                         </tr>
                     @endforeach
@@ -218,41 +219,6 @@
                     </tbody>
                 </table></div>
             @endif
-        @elseif ($tab === 'unpaid')
-            {{-- Everything bought and not fully paid yet, from Add purchase and from each material's bills. --}}
-            <div class="card-b"><b @style(['color:var(--bad)' => $unpaidTotal > 0])>{{ __('Unpaid: Rs :n', ['n' => number_format($unpaidTotal)]) }}</b></div>
-            <div class="tbl-wrap"><table>
-                <thead><tr><th>{{ __('Date') }}</th><th>{{ __('Category') }}</th><th>{{ __('Items') }}</th><th>{{ __('Supplier') }}</th><th class="r">{{ __('Total') }}</th><th class="r">{{ __('Left') }}</th><th>{{ __('Payments') }}</th><th></th></tr></thead>
-                <tbody>
-                @foreach ($unpaidPurchases as $p)
-                    <tr data-href="{{ route('records.show', ['purchase', $p->id]) }}">
-                        <td>{{ $p->purchased_on->format('j M Y') }}<div class="meta">{{ $p->bill_no ? __('Bill :no', ['no' => $p->bill_no]) : '' }}</div></td>
-                        <td>@if ($p->item->category->show_as_tab)<a href="{{ route('inventory.index', ['tab' => $p->item->category->tabFor($p->item)]) }}">{{ $p->item->category->localName() }}</a>@else{{ $p->item->category->localName() }}@endif</td>
-                        <td>{{ $p->item->localName() }} <span class="meta">{{ InventoryItem::qty($p->quantity) }} {{ $p->item->unit }} × {{ number_format((float) $p->rate, 2) }}</span></td>
-                        <td>{{ $p->party?->name }}</td>
-                        <td class="r num">Rs {{ number_format($p->amount) }}</td>
-                        <td class="r num"><b style="color:var(--bad)">Rs {{ number_format($p->unpaid()) }}</b></td>
-                        <td>@include('partials.bill-payments', ['payable' => $p, 'payUrl' => route('purchases.pay', $p), 'canPay' => auth()->user()->can('purchases.create')])</td>
-                        <td class="r">@can('purchases.create')<x-delete-button :action="route('records.destroy', ['purchase', $p->id])" :confirm="$p->paid_amount > 0 ? __('Delete this purchase? Its payments are taken out of Cash-out too.') : __('Delete this purchase?')" :label="''" small aria-label="{{ __('Delete') }}" />@endcan</td>
-                    </tr>
-                @endforeach
-                @foreach ($unpaidBills as $bill)
-                    <tr data-href="{{ route('records.show', ['material-bill', $bill->id]) }}">
-                        <td>{{ $bill->bill_on->format('j M Y') }}<div class="meta">{{ $bill->receiptNumber() }}</div></td>
-                        <td><a href="{{ route('inventory.index', ['tab' => 'material-'.$bill->inventory_category_id]) }}">{{ $bill->category?->localName() }}</a></td>
-                        <td>@foreach ($bill->items as $line)<div>{{ $line->description }} <span class="meta">{{ InventoryItem::qty($line->quantity) }} × {{ number_format((float) $line->rate, 2) }}</span></div>@endforeach</td>
-                        <td>{{ $bill->supplier ?: '—' }}</td>
-                        <td class="r num">Rs {{ number_format($bill->total) }}</td>
-                        <td class="r num"><b style="color:var(--bad)">Rs {{ number_format($bill->unpaid()) }}</b></td>
-                        <td>@include('partials.bill-payments', ['payable' => $bill, 'payUrl' => route('material-bills.pay', $bill), 'from' => $bill->bill_on, 'canPay' => auth()->user()->can('expenses.create')])</td>
-                        <td class="r">@can('expenses.create')<x-delete-button :action="route('records.destroy', ['material-bill', $bill->id])" :confirm="$bill->paid_amount > 0 ? __('Delete this bill? Its payments are taken out of Cash-out too.') : __('Delete this bill?')" :label="''" small aria-label="{{ __('Delete') }}" />@endcan</td>
-                    </tr>
-                @endforeach
-                @if ($unpaidPurchases->isEmpty() && $unpaidBills->isEmpty())
-                    <tr><td colspan="8"><div class="empty"><b>{{ __('Nothing unpaid') }}</b></div></td></tr>
-                @endif
-                </tbody>
-            </table></div>
         @elseif ($tab === 'stock')
             <div class="tbl-wrap"><table>
                 <thead><tr><th>{{ __('Item') }}</th><th>{{ __('Category') }}</th><th class="r">{{ __('Bought') }}</th><th class="r">{{ __('Moved out') }}</th><th class="r">{{ __('Balance') }}</th><th class="r">{{ __('Reorder at') }}</th><th>{{ __('Status') }}</th><th></th></tr></thead>
@@ -281,15 +247,9 @@
                 </tbody>
             </table></div>
         @elseif ($tab === 'purchases')
-            @can('purchases.create')@if ($purchasesUnpaid > 0)
-                <div class="card-b" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
-                    <b style="color:var(--bad)">{{ __('Unpaid: Rs :n', ['n' => number_format($purchasesUnpaid)]) }}</b>
-                    <form method="POST" action="{{ route('purchases.pay-all') }}" class="inline-form" style="display:inline-flex;gap:6px;align-items:center" onsubmit="return confirm(@js(__('Pay all unpaid purchase bills (Rs :n)?', ['n' => number_format($purchasesUnpaid)])))">@csrf
-                        <input class="select" style="width:140px" type="date" name="paid_on" value="{{ today()->toDateString() }}" max="{{ today()->toDateString() }}" required aria-label="{{ __('Paid on') }}">
-                        <button class="btn good" type="submit"><x-icon name="check" />{{ __('Pay all (Rs :n)', ['n' => number_format($purchasesUnpaid)]) }}</button>
-                    </form>
-                </div>
-            @endif @endcan
+            @if ($purchasesUnpaid > 0)
+                <div class="card-b"><b style="color:var(--bad)">{{ __('Unpaid: Rs :n', ['n' => number_format($purchasesUnpaid)]) }}</b> · <a href="{{ route('suppliers.index') }}">{{ __('Pay suppliers from the Suppliers page') }}</a></div>
+            @endif
             <div class="tbl-wrap"><table>
                 <thead><tr><th>{{ __('Item') }}</th><th>{{ __('Date') }}</th><th>{{ __('Supplier') }}</th><th class="r">{{ __('Qty') }}</th><th class="r">{{ __('Rate') }}</th><th class="r">{{ __('Amount') }}</th><th>{{ __('Status') }}</th><th>{{ __('Payments') }}</th><th></th></tr></thead>
                 <tbody>
@@ -302,7 +262,7 @@
                         <td class="r num">{{ number_format((float) $p->rate, 2) }}</td>
                         <td class="r num"><b>Rs {{ number_format($p->amount) }}</b></td>
                         <td><x-badge :tone="$p->status->tone()">{{ $p->status->label() }}</x-badge>@if ($p->review_note)<div class="meta">{{ $p->review_note }}</div>@endif</td>
-                        <td>@if ($p->status->value === 'rejected')<span class="muted">—</span>@else @include('partials.bill-payments', ['payable' => $p, 'payUrl' => route('purchases.pay', $p), 'canPay' => auth()->user()->can('purchases.create')])@endif</td>
+                        <td>@if ($p->status->value === 'rejected')<span class="muted">—</span>@else @include('partials.bill-payments', ['payable' => $p, 'payUrl' => null, 'canPay' => false]) @if ($p->unpaid() > 0 && $p->party)<div><a class="meta" href="{{ route('suppliers.show', $p->party) }}">{{ __('Pay on the supplier\'s page') }}</a></div>@endif @endif</td>
                         <td class="r" style="white-space:nowrap">@include('partials.attachment', ['path' => $p->attachment])@can('purchases.create')<x-delete-button :action="route('records.destroy', ['purchase', $p->id])" :label="''" small aria-label="{{ __('Delete') }}" />@endcan</td>
                     </tr>
                 @empty

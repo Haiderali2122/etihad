@@ -28,6 +28,7 @@ use App\Models\Purchase;
 use App\Models\SalaryAdvance;
 use App\Models\Sale;
 use App\Models\SaleReceipt;
+use App\Models\SupplierPayment;
 use App\Models\WasteEntry;
 use App\Models\YounusPayment;
 use Illuminate\Database\Eloquent\Model;
@@ -71,6 +72,7 @@ class RecordDeletionController extends Controller
         'plate-purchase' => [PlatePurchase::class, 'purchases.create'],
         'paper-loan' => [PaperLoan::class, 'paper.issue'],
         'processor-payment' => [ProcessorPayment::class, 'plates.manage'],
+        'supplier-payment' => [SupplierPayment::class, 'purchases.create'],
         'younus-payment' => [YounusPayment::class, 'orders.manage'],
         'sale-receipt' => [SaleReceipt::class, 'expenses.create'],
         'press-return' => [PressReturn::class, 'paper.issue'],
