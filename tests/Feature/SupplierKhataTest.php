@@ -105,6 +105,24 @@ class SupplierKhataTest extends TestCase
         $this->assertSame(30000 - 16000, SupplierPayment::owedTo($supplier->id));
     }
 
+    public function test_the_last_rate_fills_in_wherever_the_item_was_bought(): void
+    {
+        $owner = User::factory()->owner()->create();
+        $diesel = InventoryCategory::query()->whereRaw('LOWER(name) = ?', ['diesel'])->sole();
+        $this->actingAs($owner)->post(route('material-bills.store'), [
+            'inventory_category_id' => $diesel->id, 'spent_on' => today()->subDays(5)->toDateString(),
+            'items' => [['item' => 'Matti ka tail', 'quantity' => '150', 'rate' => '200']],
+        ])->assertSessionHasNoErrors();
+        $this->actingAs($owner)->post(route('material-bills.store'), [
+            'inventory_category_id' => $diesel->id, 'spent_on' => today()->subDay()->toDateString(),
+            'items' => [['item' => 'Matti ka tail', 'quantity' => '100', 'rate' => '215']],
+        ])->assertSessionHasNoErrors();
+        $this->bill($owner, 'Malik Naeem', [['Kali seyahi', 2, 7500]]);
+
+        $this->actingAs($owner)->get(route('purchases.create'))->assertOk()
+            ->assertViewHas('lastRates', fn (array $rates) => $rates['Matti ka tail'] === 215.0 && $rates['Kali seyahi'] === 7500.0);
+    }
+
     public function test_inventory_rows_no_longer_carry_pay_boxes(): void
     {
         $owner = User::factory()->owner()->create();

@@ -85,16 +85,19 @@
                     next++;
                     rows.appendChild(tr);
                 };
-                rows.addEventListener('input', e => {
-                    // Picking an item fills in the rate paid last time, when the rate is still empty.
+                // Picking an item fills in the rate paid last time, when the rate is still empty.
+                const fillRate = item => {
+                    const rate = item.closest('tr').querySelector('[data-rate]');
+                    if (rates[item.value.trim()] !== undefined && rate.value === '') { rate.value = rates[item.value.trim()]; }
+                };
+                const onEdit = e => {
                     const item = e.target.closest('[data-item]');
-                    if (item && rates[item.value] !== undefined) {
-                        const rate = item.closest('tr').querySelector('[data-rate]');
-                        if (rate.value === '') { rate.value = rates[item.value]; }
-                    }
+                    if (item) { fillRate(item); }
                     ensureBlankRow();
                     refresh();
-                });
+                };
+                rows.addEventListener('input', onEdit);
+                rows.addEventListener('change', onEdit);
                 rows.addEventListener('click', e => {
                     const btn = e.target.closest('[data-remove]');
                     if (!btn) { return; }

@@ -6,8 +6,10 @@ use App\Enums\PartyKind;
 use App\Http\Requests\StoreMaterialPurchaseRequest;
 use App\Http\Requests\StorePurchaseBillRequest;
 use App\Http\Requests\StorePurchaseRequest;
+use App\Models\ExpenseItem;
 use App\Models\InventoryCategory;
 use App\Models\InventoryItem;
+use App\Models\MaterialBillItem;
 use App\Models\Party;
 use App\Models\Purchase;
 use App\Models\SupplierPayment;
@@ -29,7 +31,7 @@ class PurchaseController extends Controller
             ->whereHas('category', fn ($q) => $q->active())->orderBy('name')->get();
         $labels = ItemPicker::labels($items);
         $start = $items->firstWhere('id', $request->integer('item'));
-        $rates = Purchase::query()->notRejected()->orderBy('purchased_on')->orderBy('id')->pluck('rate', 'inventory_item_id');
+        $rates = $this->lastRates();
 
         return view('purchases.create', [
             'parties' => Party::query()->active()->where('kind', '!=', PartyKind::Press)->orderBy('name')->get(),
@@ -79,6 +81,29 @@ class PurchaseController extends Controller
         return redirect()->route('suppliers.show', $data['party_id'])->with('status', __('Purchase saved: :n items, Rs :total.', [
             'n' => $purchases->count(), 'total' => number_format($purchases->sum('amount')),
         ]));
+    }
+
+    /**
+     * The rate last paid for each item, wherever it was bought: Add purchase, a Diesel / Glue / Ink bill, or an
+     * expense line. The latest date wins.
+     *
+     * @return array<int, float>
+     */
+    private function lastRates(): array
+    {
+        $rows = Purchase::query()->notRejected()->get(['inventory_item_id', 'rate', 'purchased_on'])
+            ->map(fn (Purchase $p) => [$p->inventory_item_id, (float) $p->rate, $p->purchased_on->toDateString()])
+            ->concat(MaterialBillItem::query()->join('material_bills', 'material_bills.id', '=', 'material_bill_items.material_bill_id')
+                ->whereNotNull('material_bill_items.inventory_item_id')->whereNotNull('material_bill_items.rate')
+                ->get(['material_bill_items.inventory_item_id', 'material_bill_items.rate', 'material_bills.bill_on'])
+                ->map(fn ($l) => [(int) $l->inventory_item_id, (float) $l->rate, substr((string) $l->bill_on, 0, 10)]))
+            ->concat(ExpenseItem::query()->join('expenses', 'expenses.id', '=', 'expense_items.expense_id')
+                ->whereNotNull('expense_items.inventory_item_id')->whereNotNull('expense_items.rate')->where('expenses.status', '!=', 'rejected')
+                ->get(['expense_items.inventory_item_id', 'expense_items.rate', 'expenses.spent_on'])
+                ->map(fn ($l) => [(int) $l->inventory_item_id, (float) $l->rate, substr((string) $l->spent_on, 0, 10)]));
+
+        return $rows->filter(fn (array $r) => $r[1] > 0)->sortBy(fn (array $r) => $r[2])
+            ->mapWithKeys(fn (array $r) => [$r[0] => $r[1]])->all();
     }
 
     /**
