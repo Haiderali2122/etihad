@@ -150,7 +150,10 @@ class AttendanceMachineTest extends TestCase
         $this->assertSame(60, $day->lateMinutes());
         $this->assertSame(0, $day->earlyMinutes());
         $this->assertSame(60, $day->overtime_minutes);
-        $this->assertSame('late', $day->tone());
+        // Staying the hour on makes up for coming the hour late: nothing late, no overtime paid.
+        $this->assertSame(0, $day->lateAfterOvertime());
+        $this->assertSame(0, $day->paidOvertimeMinutes());
+        $this->assertSame('present', $day->tone());
         $this->assertSame(60, Attendance::overtimeAfterShift('18:00'));
         $second = Attendance::query()->whereDate('date', '2026-11-18')->sole();
         $this->assertSame(0, $second->lateMinutes());
@@ -172,9 +175,9 @@ class AttendanceMachineTest extends TestCase
         $second->update(['check_in' => '09:08']);
 
         $this->actingAs($owner)->get(route('attendance.day', ['date' => '2026-11-18']))->assertOk()->assertSee('30m')->assertSee('late after 20 min');
-        // The month adds them up: late 1h, overtime 1h; early leaving shows on the day only, not on the month.
+        // The month adds up each day: the hour late was made up by the hour stayed, so no late and no overtime; early leaving shows on the day only.
         $this->actingAs($owner)->get(route('attendance.index', ['month' => '2026-11']))->assertOk()
-            ->assertSeeInOrder(['Bilal', '1h 00m', '1h 00m'])->assertDontSee('>Early<', false)->assertDontSee('att-early', false);
+            ->assertDontSee('1h 00m')->assertDontSee('>Early<', false)->assertDontSee('att-early', false);
         // Attendance opens on today; the month grid is one click away.
         $this->actingAs($owner)->get(route('attendance.index'))->assertOk()->assertSee(today()->translatedFormat('l j F Y'))->assertSee('Month')->assertSee(route('attendance.machine'));
     }

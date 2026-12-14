@@ -17,8 +17,8 @@
         $marked = $records->filter(fn ($r) => $employees->contains('id', $r->employee_id));
         $present = $marked->filter(fn ($r) => $r->status->value === 'present')->count();
         $absent = $marked->filter(fn ($r) => $r->status->value === 'absent')->count();
-        $lateCount = $marked->filter(fn ($r) => $r->lateMinutes() > 0)->count();
-        $otCount = $marked->filter(fn ($r) => $r->overtime_minutes > 0)->count();
+        $lateCount = $marked->filter(fn ($r) => $r->lateAfterOvertime() > 0)->count();
+        $otCount = $marked->filter(fn ($r) => $r->paidOvertimeMinutes() > 0)->count();
         $missingCount = $marked->filter(fn ($r) => $r->missingIn() || $r->missingOut())->count();
         // Everyone without a punch or a mark counts as absent, with those marked absent.
         $noPunch = $employees->count() - $marked->count();
@@ -28,7 +28,7 @@
         <x-kpi icon="check" tone="good" :label="__('Present')" :foot="__('of :n staff', ['n' => $employees->count()])" data-filter="present" role="button" tabindex="0">{{ $present }}</x-kpi>
         <x-kpi icon="x" tone="bad" :label="__('Absent')" :foot="__(':a marked absent · :n no punch', ['a' => $absent, 'n' => $noPunch])" data-filter="absent" role="button" tabindex="0">{{ $absent + $noPunch }}</x-kpi>
         <x-kpi icon="clock" tone="warn" :label="__('Late')" :foot="__('Shift :from to :to · late after :grace min', ['from' => sprintf('%d:%02d', intdiv($shift[0], 60), $shift[0] % 60), 'to' => sprintf('%d:%02d', intdiv($shift[1], 60), $shift[1] % 60), 'grace' => $shift[2]])" data-filter="late" role="button" tabindex="0">{{ $lateCount }}</x-kpi>
-        <x-kpi icon="plus" tone="good" :label="__('Overtime')" :foot="trans_choice(':count person|:count people', $otCount)" data-filter="overtime" role="button" tabindex="0">{{ \App\Models\Attendance::hm((int) $marked->sum('overtime_minutes')) }}</x-kpi>
+        <x-kpi icon="plus" tone="good" :label="__('Overtime')" :foot="trans_choice(':count person|:count people', $otCount).' · '.__('paid, after late is made up')" data-filter="overtime" role="button" tabindex="0">{{ \App\Models\Attendance::hm((int) $marked->sum(fn ($r) => $r->paidOvertimeMinutes())) }}</x-kpi>
         <x-kpi icon="alert" tone="warn" :label="__('Missing punch')" :foot="__('No clock-in or no clock-out')" data-filter="missing" role="button" tabindex="0">{{ $missingCount }}</x-kpi>
     </div>
 
@@ -57,7 +57,7 @@
             </div>
         </div>
         <div class="tbl-wrap"><table>
-            <thead><tr><th style="width:34px"><input type="checkbox" id="tickAll" aria-label="{{ __('Select all') }}"></th><th>{{ __('Employee') }}</th><th>{{ __('Status') }}</th><th>{{ __('In') }}</th><th>{{ __('Out') }}</th><th>{{ __('Late') }}</th><th>{{ __('Early') }}</th><th>{{ __('Worked') }}</th><th>{{ __('Overtime (hours)') }}</th><th>{{ __('All punches') }}</th><th>{{ __('Note') }}</th></tr></thead>
+            <thead><tr><th style="width:34px"><input type="checkbox" id="tickAll" aria-label="{{ __('Select all') }}"></th><th>{{ __('Employee') }}</th><th>{{ __('Status') }}</th><th>{{ __('In') }}</th><th>{{ __('Out') }}</th><th>{{ __('Late') }}</th><th>{{ __('Early') }}</th><th>{{ __('Worked') }}</th><th>{{ __('Stayed (hours)') }}</th><th>{{ __('Paid overtime') }}</th><th>{{ __('All punches') }}</th><th>{{ __('Note') }}</th></tr></thead>
             <tbody>
             @foreach ($employees as $e)
                 @php
@@ -65,7 +65,7 @@
                     $old = fn ($f, $v = null) => old("rows.{$e->id}.{$f}", $v);
                 @endphp
                 @php $kind = $r?->shiftKind() ?? ($e->shift === 'night' ? 'night' : 'day'); @endphp
-                <tr id="emp-{{ $e->id }}" data-row data-shift="{{ $kind }}" data-status="{{ $r?->status->value ?? 'none' }}" data-late="{{ $r && $r->lateMinutes() > 0 ? 1 : 0 }}" data-ot="{{ $r && $r->overtime_minutes > 0 ? 1 : 0 }}" data-office="{{ $e->office_staff ? 1 : 0 }}" data-missing="{{ $r && ($r->missingIn() || $r->missingOut()) ? 1 : 0 }}">
+                <tr id="emp-{{ $e->id }}" data-row data-shift="{{ $kind }}" data-status="{{ $r?->status->value ?? 'none' }}" data-late="{{ $r && $r->lateAfterOvertime() > 0 ? 1 : 0 }}" data-ot="{{ $r && $r->paidOvertimeMinutes() > 0 ? 1 : 0 }}" data-office="{{ $e->office_staff ? 1 : 0 }}" data-missing="{{ $r && ($r->missingIn() || $r->missingOut()) ? 1 : 0 }}">
                     <td><input type="checkbox" form="shiftForm" name="employee_ids[]" value="{{ $e->id }}" data-tick aria-label="{{ __('Select :name', ['name' => $e->name]) }}"></td>
                     <td><span class="att-dot {{ $r?->tone() }}" data-dot></span><b>{{ $e->localName() }}</b> <span @class(['shift-tag', 'night' => $kind === 'night'])>{{ $kind === 'night' ? __('Night') : __('Day') }}</span><div class="meta">{{ $e->code }} · {{ $e->designation }}@if ($r?->source === 'device') · {{ __('from device') }}@endif</div></td>
                     <td>
@@ -80,10 +80,11 @@
                         $worked = $r && $r->workedMinutes() > 0 ? \App\Models\Attendance::hm($r->workedMinutes()) : null;
                         $dayPunches = $e->device_code !== null ? ($punches->get($e->device_code) ?? collect()) : collect();
                     @endphp
-                    <td class="num att-late" style="white-space:nowrap" data-late>{{ $r ? \App\Models\Attendance::hm($r->lateMinutes()) : '—' }}</td>
+                    <td class="num att-late" style="white-space:nowrap" data-late>@if ($r){{ \App\Models\Attendance::hm($r->lateAfterOvertime()) }}@if ($r->lateMinutes() > $r->lateAfterOvertime())<div class="meta">{{ __('Came :l late, made up', ['l' => \App\Models\Attendance::hm($r->lateMinutes())]) }}</div>@endif @else—@endif</td>
                     <td class="num att-early" style="white-space:nowrap" data-early>{{ $r && ! $e->office_staff ? \App\Models\Attendance::hm($r->earlyMinutes()) : '—' }}</td>
                     <td class="num" style="white-space:nowrap" data-worked>{{ $worked ?? '—' }}</td>
-                    <td>@if ($e->office_staff)<input class="att-ot" type="hidden" value=""><span class="muted" title="{{ __('Office staff — attendance not counted, full salary (no absences, late, missed clock-in/out or overtime)') }}">{{ __('Office') }}</span>@else<input class="select att-ot" type="number" step="any" min="0" max="48" name="rows[{{ $e->id }}][overtime_hours]" value="{{ $old('overtime_hours', $r && $r->overtime_minutes ? round($r->overtime_minutes / 60, 2) : null) }}" style="width:90px" aria-label="{{ __('Overtime (hours)') }}">@endif</td>
+                    <td>@if ($e->office_staff)<input class="att-ot" type="hidden" value=""><span class="muted" title="{{ __('Office staff — attendance not counted, full salary (no absences, late, missed clock-in/out or overtime)') }}">{{ __('Office') }}</span>@else<input class="select att-ot" type="number" step="any" min="0" max="48" name="rows[{{ $e->id }}][overtime_hours]" value="{{ $old('overtime_hours', $r && $r->overtime_minutes ? round($r->overtime_minutes / 60, 2) : null) }}" style="width:90px" aria-label="{{ __('Stayed (hours)') }}">@endif</td>
+                    <td class="num" style="white-space:nowrap" data-paid>{{ $r && ! $e->office_staff ? \App\Models\Attendance::hm($r->paidOvertimeMinutes()) : '—' }}</td>
                     <td style="min-width:140px">
                         @if ($r && $r->sessions)
                             {{-- The machine's punches paired in order: each line is one in and its out. --}}
@@ -112,6 +113,8 @@
                 // Within a grace it does not count; past it, the whole time does.
                 const beyond = (m, grace) => m > grace ? m : 0;
                 const mins = v => { if (!v) { return null; } const [h, m] = v.split(':').map(Number); return h * 60 + m; };
+                // Staying on first makes up for coming late; what is left counts in whole hours (40 minutes or more is the next hour).
+                const wholeHours = m => (Math.floor(m / 60) + (m % 60 >= 40 ? 1 : 0)) * 60;
                 const hm = m => m <= 0 ? '—' : (m >= 60 ? Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm' : m + 'm');
                 // In and out on the shift's clock: night times after midnight, and an Out not after the In, are the next day.
                 const clock = (inV, outV, s) => {
@@ -129,7 +132,6 @@
                         const [i, o] = clock(inp.value, out.value, s), present = status.value === 'present';
                         const late = present && !sunday && i !== null ? beyond(Math.max(0, i - s[0]), s[2]) : 0;
                         const early = present && !sunday && !office && o !== null ? beyond(Math.max(0, s[1] - o), s[3]) : 0;
-                        row.querySelector('[data-late]').textContent = hm(late);
                         row.querySelector('[data-early]').textContent = hm(early);
                         row.querySelector('[data-worked]').textContent = i !== null && o !== null ? hm(o - i) : '—';
                         if (o !== null && !office) {
@@ -138,8 +140,12 @@
                             const otMin = sunday ? (i !== null ? o - i : 0) + extra : beyond(Math.max(0, o - s[1]), s[4]) + extra;
                             ot.value = Math.round(otMin / 60 * 100) / 100 || '';
                         }
+                        const otNow = present && !office ? Math.round((+ot.value || 0) * 60) : 0;
+                        const netLate = Math.max(0, late - otNow), paid = wholeHours(Math.max(0, otNow - late));
+                        row.querySelector('[data-late]').textContent = hm(netLate) + (late > netLate ? ' (' + @js(__('came :l late, made up', ['l' => '#'])).replace('#', hm(late)) + ')' : '');
+                        row.querySelector('[data-paid]').textContent = office ? '—' : hm(paid);
                         const dot = row.querySelector('[data-dot]');
-                        dot.className = 'att-dot ' + (status.value === 'absent' ? 'absent' : !present ? '' : late > 0 ? 'late' : +ot.value > 0 ? 'overtime' : 'present');
+                        dot.className = 'att-dot ' + (status.value === 'absent' ? 'absent' : !present ? '' : netLate > 0 ? 'late' : paid > 0 ? 'overtime' : 'present');
                     };
                     status.addEventListener('change', () => { sync(); calc(); }); inp.addEventListener('change', calc); out.addEventListener('change', calc); ot.addEventListener('input', calc);
                     sync();

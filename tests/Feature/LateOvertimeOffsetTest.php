@@ -59,4 +59,18 @@ class LateOvertimeOffsetTest extends TestCase
         $this->assertSame(4.0, (float) $line->overtime_hours, '0 + 1 + 0 + 3 whole hours');
         $this->assertSame(60, $line->late_minutes, 'Only the late time overtime did not make up for');
     }
+    public function test_the_attendance_pages_show_each_day_with_late_made_up_and_overtime_in_whole_hours(): void
+    {
+        $owner = \App\Models\User::factory()->owner()->create();
+        $employee = Employee::factory()->create(['name' => 'Bilal', 'monthly_salary' => 30000, 'joined_on' => null, 'shift' => 'day']);
+        // 40 minutes late, stayed 1h 30m: 50 minutes left, paid as 1 hour; nothing late.
+        $this->day($employee, '2026-12-03', '09:40', 90);
+
+        $this->actingAs($owner)->get(route('attendance.day', ['date' => '2026-12-03']))->assertOk()
+            ->assertSee('Paid overtime')->assertSee('Came 40m late, made up')
+            ->assertSee('data-late="0" data-ot="1"', false);
+
+        $this->actingAs($owner)->get(route('attendance.index', ['month' => '2026-12']))->assertOk()
+            ->assertSee('3: Present · 09:40–18:00 · OT 1h 00m', false)->assertDontSee('late 40m');
+    }
 }

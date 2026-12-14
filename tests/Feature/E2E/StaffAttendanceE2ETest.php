@@ -188,11 +188,11 @@ class StaffAttendanceE2ETest extends TestCase
 
         $this->actingAs($this->owner)->get(route('employees.show', $employee))->assertOk()
             ->assertSee('Aslam Khan')
-            ->assertSee('Overtime this month: 2.5 hours')
+            ->assertSee('Overtime this month: 2 hours')
             ->assertSee('1 absent, 0 leave')
             ->assertDontSee('Delete employee');
 
-        $this->actingAs($this->owner)->get(route('attendance.index', ['month' => '2026-10']))->assertOk()->assertSee('26: Present · 09:00–20:00 · OT 2h 30m', false);
+        $this->actingAs($this->owner)->get(route('attendance.index', ['month' => '2026-10']))->assertOk()->assertSee('26: Present · 09:00–20:00 · OT 2h 00m', false);
 
         // History exists, so delete is refused; the person is marked as left instead.
         $this->actingAs($this->owner)->from(route('employees.show', $employee))->delete(route('employees.destroy', $employee), ['delete_note' => 'Test reason'])

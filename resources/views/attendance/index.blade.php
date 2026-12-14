@@ -51,7 +51,7 @@
                         @foreach ($days as $d)
                             @php $a = $byDay->get($d); @endphp
                             @php $tone = $a?->tone(); @endphp
-                            <td><i title="{{ $d }}: {{ $a?->status->label() ?? __('Not marked') }}@if ($a?->check_in) · {{ substr($a->check_in, 0, 5) }}–{{ $a->check_out ? substr($a->check_out, 0, 5) : '?' }}@endif{{ $a && $a->lateMinutes() ? ' · '.__('late :t', ['t' => \App\Models\Attendance::hm($a->lateMinutes())]) : '' }}{{ $a && $a->overtime_minutes ? ' · '.__('OT :t', ['t' => \App\Models\Attendance::hm($a->overtime_minutes)]) : '' }}" @class([
+                            <td><i title="{{ $d }}: {{ $a?->status->label() ?? __('Not marked') }}@if ($a?->check_in) · {{ substr($a->check_in, 0, 5) }}–{{ $a->check_out ? substr($a->check_out, 0, 5) : '?' }}@endif{{ $a && $a->lateAfterOvertime() ? ' · '.__('late :t', ['t' => \App\Models\Attendance::hm($a->lateAfterOvertime())]) : '' }}{{ $a && $a->paidOvertimeMinutes() ? ' · '.__('OT :t', ['t' => \App\Models\Attendance::hm($a->paidOvertimeMinutes())]) : '' }}" @class([
                                 'c', 'p' => $tone === 'present', 'ot' => $tone === 'overtime', 'lt' => $tone === 'late',
                                 'a' => $tone === 'absent', 'l' => $a?->status->value === 'leave', 'o' => $a?->status->value === 'off',
                                 'n' => ! $a && $d <= $lastDay, 'f' => ! $a && $d > $lastDay,
@@ -59,8 +59,8 @@
                         @endforeach
                         <td class="r num">{{ $e->attendances->where('status.value', 'present')->count() }}</td>
                         <td class="r num">{{ $e->attendances->where('status.value', 'absent')->count() }}</td>
-                        <td class="r num att-late">{{ \App\Models\Attendance::hm((int) $e->attendances->sum(fn ($a) => $a->lateMinutes())) }}</td>
-                        <td class="r num att-ot-total">{{ \App\Models\Attendance::hm((int) $e->attendances->sum('overtime_minutes')) }}</td>
+                        <td class="r num att-late">{{ \App\Models\Attendance::hm((int) $e->attendances->sum(fn ($a) => $a->lateAfterOvertime())) }}</td>
+                        <td class="r num att-ot-total">{{ \App\Models\Attendance::hm((int) $e->attendances->sum(fn ($a) => $a->paidOvertimeMinutes())) }}</td>
                     </tr>
                 @empty
                     <tr><td colspan="{{ count($days) + 5 }}"><div class="empty"><b>{{ __('No active staff') }}</b></div></td></tr>

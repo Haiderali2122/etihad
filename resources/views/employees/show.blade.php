@@ -30,7 +30,7 @@
     </div>
 
     <div class="card">
-        <div class="card-h"><div><h3>{{ __('Attendance, :month', ['month' => $month->translatedFormat('F Y')]) }}</h3><div class="sub">{{ __('Overtime this month: :h hours', ['h' => \App\Models\InventoryItem::qty($attendance->sum('overtime_minutes') / 60)]) }}</div></div>
+        <div class="card-h"><div><h3>{{ __('Attendance, :month', ['month' => $month->translatedFormat('F Y')]) }}</h3><div class="sub">{{ __('Overtime this month: :h hours', ['h' => \App\Models\InventoryItem::qty($attendance->sum(fn ($a) => $a->paidOvertimeMinutes()) / 60)]) }}</div></div>
             <div class="legend"><span><i style="background:#7FA0DE"></i>{{ __('Present') }}</span><span><i style="background:#E79A8C"></i>{{ __('Absent') }}</span><span><i style="background:var(--royal-soft)"></i>{{ __('Leave') }}</span><span><i style="background:var(--line)"></i>{{ __('Off') }}</span></div></div>
         <div class="card-b">
             <div class="att" style="grid-template-columns:repeat({{ $month->daysInMonth }},1fr)">
@@ -38,7 +38,7 @@
                     @php $a = $attendance->get($d); @endphp
                     <i title="{{ $d }} {{ $month->format('M') }}{{ $a ? ': '.$a->status->label() : '' }}" @class([
                         'p' => $a?->status->value === 'present', 'a' => $a?->status->value === 'absent', 'o' => $a?->status->value === 'off',
-                        'ot' => $a && $a->overtime_minutes > 0, 'f' => ! $a && $d > today()->day && $month->isSameMonth(today()),
+                        'ot' => $a && $a->paidOvertimeMinutes() > 0, 'f' => ! $a && $d > today()->day && $month->isSameMonth(today()),
                     ])></i>
                 @endfor
             </div>

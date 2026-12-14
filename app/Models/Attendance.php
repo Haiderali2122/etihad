@@ -337,8 +337,8 @@ class Attendance extends Model
         return match (true) {
             $this->status === AttendanceStatus::Absent => 'absent',
             ! $this->isPresent() => null,
-            $this->lateMinutes() > 0 => 'late',
-            $this->overtime_minutes > 0 => 'overtime',
+            $this->lateAfterOvertime() > 0 => 'late',
+            $this->paidOvertimeMinutes() > 0 => 'overtime',
             default => 'present',
         };
     }

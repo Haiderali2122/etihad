@@ -2142,5 +2142,10 @@
     "Still to receive: Rs :n": "باقی وصولی: Rs :n",
     "Stayed :s": "رکا :s",
     "late :l made up": "دیر :l پوری ہوئی",
-    "Came :l late, made up by staying on": ":l دیر سے آیا، زیادہ رک کر پوری کی"
+    "Came :l late, made up by staying on": ":l دیر سے آیا، زیادہ رک کر پوری کی",
+    "Stayed (hours)": "زیادہ رکا (گھنٹے)",
+    "Paid overtime": "ادا ہونے والا اوور ٹائم",
+    "paid, after late is made up": "دیر پوری کرنے کے بعد ادا ہوگا",
+    "Came :l late, made up": ":l دیر سے آیا، پوری ہو گئی",
+    "came :l late, made up": ":l دیر سے آیا، پوری ہو گئی"
 }
