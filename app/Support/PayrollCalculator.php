@@ -150,7 +150,8 @@ class PayrollCalculator
         }
 
         $dailyRate = $employee->monthly_salary / $daysInMonth;
-        $overtimeHours = $employee->office_staff ? 0 : round($records->sum('overtime_minutes') / 60, 2);
+        // Whole hours only: late arrival is made up from the day's overtime first (see Attendance::paidOvertimeMinutes).
+        $overtimeHours = $employee->office_staff ? 0 : intdiv((int) $records->sum(fn (Attendance $a) => $a->paidOvertimeMinutes()), 60);
         $hourlyOvertime = $rules['ot_divisor'] > 0 ? $dailyRate / $rules['ot_divisor'] * $rules['ot_multiplier'] : 0;
 
         $line ??= new PayrollLine(['bonus' => 0, 'other_deduction' => 0]);
@@ -166,7 +167,8 @@ class PayrollCalculator
             // The hours the attendance adds up to; hours typed on the sheet are kept instead.
             'counted_overtime_hours' => $overtimeHours,
             'overtime_hours' => $line->overtime_overridden ? (float) $line->overtime_hours : $overtimeHours,
-            'late_minutes' => (int) $records->sum(fn (Attendance $a) => $a->lateMinutes()),
+            // Late time the day's overtime did not make up for.
+            'late_minutes' => (int) $records->sum(fn (Attendance $a) => $a->lateAfterOvertime()),
             // Days with no clock-in or no clock-out: the manager decides whether to mark days absent for them.
             'missing_punches' => $records->filter(fn (Attendance $a) => $a->missingIn() || $a->missingOut())->count(),
             // Everything not paid as a present day: absences, leave, off days and days before joining or after leaving.

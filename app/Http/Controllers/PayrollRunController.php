@@ -100,7 +100,7 @@ class PayrollRunController extends Controller
             // Days the manager marks absent for the month's late time.
             'lines.*.late_absent_days' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:31'],
             // Overtime hours typed by the manager; left empty, the hours from attendance count.
-            'lines.*.overtime_hours' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:744'],
+            'lines.*.overtime_hours' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:744'],
             'lines.*.note' => ['nullable', 'string', 'max:255'],
             'lines.*.taken_from_foreman' => ['nullable', 'integer', 'min:0'],
         ]);
@@ -139,7 +139,7 @@ class PayrollRunController extends Controller
             $line->fill(collect($row)->except(['taken_from_foreman', 'overtime_hours'])->all() + ['taken_from_foreman' => $taken[$line->employee_id] ?? 0]);
             if (array_key_exists('overtime_hours', $row)) {
                 $counted = (float) ($line->counted_overtime_hours ?? $line->overtime_hours);
-                $hours = $row['overtime_hours'] === null || $row['overtime_hours'] === '' ? $counted : round((float) $row['overtime_hours'], 2);
+                $hours = $row['overtime_hours'] === null || $row['overtime_hours'] === '' ? $counted : (int) $row['overtime_hours'];
                 $line->overtime_hours = $hours;
                 $line->overtime_overridden = abs($hours - $counted) >= 0.01;
                 $line->overtime_amount = PressMath::roundToTen($line->overtimeRate($payrollRun->rules ?? []) * $hours);

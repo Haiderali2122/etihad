@@ -81,23 +81,39 @@ class SaleController extends Controller
     }
 
     /**
-     * Everything still to be received on the tab, received on one date.
+     * Money received for the tab's sales in one go (e.g. Rs 5 lakh): it marks the oldest sales received first, and
+     * a sale it only partly covers keeps the rest to be received. With no amount, everything still owed.
      */
     public function receiveAll(Request $request, InventoryCategory $inventoryCategory): RedirectResponse
     {
         abort_unless($inventoryCategory->isSale(), 404);
-        $data = $request->validate(['received_on' => ['nullable', 'date', 'before_or_equal:today']]);
+        $open = fn () => Sale::query()->where('inventory_category_id', $inventoryCategory->id)->whereColumn('received_amount', '<', 'total');
+        $owed = (int) $open()->sum(DB::raw('total - received_amount'));
+        $data = $request->validate([
+            'amount' => ['nullable', 'integer', 'min:1', 'max:'.max(1, $owed)],
+            'received_on' => ['nullable', 'date', 'before_or_equal:today'],
+        ], ['amount.max' => __('Only Rs :n is still to be received.', ['n' => number_format($owed)])]);
         $on = $data['received_on'] ?? today()->toDateString();
+        $left = (int) ($data['amount'] ?? $owed);
 
         $total = 0;
-        DB::transaction(function () use ($inventoryCategory, $on, $request, &$total): void {
-            Sale::query()->where('inventory_category_id', $inventoryCategory->id)->whereColumn('received_amount', '<', 'total')->get()
-                ->each(function (Sale $sale) use ($on, $request, &$total): void {
-                    $total += (int) $sale->receive($sale->toReceive(), $on, $request->user()->id)?->amount;
-                });
+        DB::transaction(function () use ($open, $on, $request, &$left, &$total): void {
+            foreach ($open()->orderBy('sold_on')->orderBy('id')->get() as $sale) {
+                if ($left <= 0) {
+                    break;
+                }
+                $got = (int) $sale->receive(min($left, $sale->toReceive()), $on, $request->user()->id)?->amount;
+                $left -= $got;
+                $total += $got;
+            }
         });
+        $still = $owed - $total;
 
-        return back()->with('status', $total > 0 ? __('Rs :n received; nothing is left to receive.', ['n' => number_format($total)]) : __('Nothing is left to receive.'));
+        return back()->with('status', match (true) {
+            $total === 0 => __('Nothing is left to receive.'),
+            $still > 0 => __('Rs :n received on the oldest sales; Rs :left still to be received.', ['n' => number_format($total), 'left' => number_format($still)]),
+            default => __('Rs :n received; nothing is left to receive.', ['n' => number_format($total)]),
+        });
     }
 
     /**

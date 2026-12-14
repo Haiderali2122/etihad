@@ -6,7 +6,8 @@
     $isOvertime = $page === 'overtime';
     $hm = fn (int $minutes): string => Attendance::hm($minutes);
     $dayHours = (float) ($rules['standard_hours'] ?? 12) ?: 12;
-    $late = fn ($rows) => (int) $rows->sum(fn (Attendance $a) => $a->lateMinutes());
+    // Late time the day's overtime did not make up for, and overtime paid after that, in whole hours.
+    $late = fn ($rows) => (int) $rows->sum(fn (Attendance $a) => $a->lateAfterOvertime());
     $early = fn ($rows) => (int) $rows->sum(fn (Attendance $a) => $a->earlyMinutes());
     $missed = fn ($rows) => $rows->filter(fn (Attendance $a) => $a->missingIn() || $a->missingOut())->count();
     $title = $isOvertime ? __('Overtime — :month', ['month' => $run->label()]) : __('Short shifts — :month', ['month' => $run->label()]);
@@ -82,7 +83,7 @@
                 @if ($isOvertime)
                     <div><div class="meta">{{ __('From attendance') }}</div><b class="num">{{ InventoryItem::qty($line->counted_overtime_hours ?? $line->overtime_hours) }} h</b></div>
                     <div><div class="meta">{{ __('Hours to pay') }}</div>
-                        @if ($editable)<input class="select" type="number" min="0" max="744" step="0.01" data-field="overtime_hours" data-line="{{ $line->id }}" value="{{ $line->overtime_overridden ? (float) $line->overtime_hours : '' }}" placeholder="{{ InventoryItem::qty($line->counted_overtime_hours ?? $line->overtime_hours) }}" style="width:110px" aria-label="{{ __('Overtime hours: :name', ['name' => $e->name]) }}" title="{{ __('Type the right hours to change the overtime; leave empty to use the attendance') }}">
+                        @if ($editable)<input class="select" type="number" min="0" max="744" step="1" data-field="overtime_hours" data-line="{{ $line->id }}" value="{{ $line->overtime_overridden ? (float) $line->overtime_hours : '' }}" placeholder="{{ InventoryItem::qty($line->counted_overtime_hours ?? $line->overtime_hours) }}" style="width:110px" aria-label="{{ __('Overtime hours: :name', ['name' => $e->name]) }}" title="{{ __('Type the right hours to change the overtime; leave empty to use the attendance') }}">
                         @else<b class="num">{{ InventoryItem::qty($line->overtime_hours) }} h</b>@endif</div>
                     <div><div class="meta">{{ __('Rate per hour') }}</div><b class="num">Rs {{ number_format($line->overtimeRate($rules), 2) }}</b><div class="meta">{{ __('day rate Rs :d ÷ :h × :m', ['d' => number_format($line->dailyRate()), 'h' => $rules['ot_divisor'] ?? '—', 'm' => $rules['ot_multiplier'] ?? 1]) }}</div></div>
                     <div><div class="meta">{{ __('Overtime pay') }}</div><b class="num" style="color:var(--good)">+Rs <span data-amount>{{ number_format($line->overtime_amount) }}</span></b></div>
@@ -110,9 +111,9 @@
                         <td>{{ $a->check_out ? substr($a->check_out, 0, 5) : '—' }}</td>
                         <td class="r num">{{ $hm($a->workedMinutes()) }}</td>
                         @if ($isOvertime)
-                            <td class="r num"><b style="color:var(--good)">{{ $hm((int) $a->overtime_minutes) }}</b></td>
+                            <td class="r num"><b style="color:var(--good)">{{ $hm($a->paidOvertimeMinutes()) }}</b>@if ($a->paidOvertimeMinutes() !== (int) $a->overtime_minutes)<div class="meta">{{ __('Stayed :s', ['s' => $hm((int) $a->overtime_minutes)]) }}@if ($a->lateMinutes() > 0) · {{ __('late :l made up', ['l' => $hm(min($a->lateMinutes(), (int) $a->overtime_minutes))]) }}@endif</div>@endif</td>
                         @else
-                            <td class="r num" @style(['color:var(--bad)' => $a->lateMinutes() > 0])>{{ $hm($a->lateMinutes()) }}</td>
+                            <td class="r num" @style(['color:var(--bad)' => $a->lateAfterOvertime() > 0])>{{ $hm($a->lateAfterOvertime()) }}@if ($a->lateMinutes() > $a->lateAfterOvertime())<div class="meta" style="color:var(--good)">{{ __('Came :l late, made up by staying on', ['l' => $hm($a->lateMinutes())]) }}</div>@endif</td>
                             <td class="r num" @style(['color:var(--bad)' => $a->earlyMinutes() > 0])>{{ $hm($a->earlyMinutes()) }}</td>
                             <td>@if ($a->missingIn())<span style="color:var(--warn)">{{ __('No clock-in') }}</span>@elseif ($a->missingOut())<span style="color:var(--warn)">{{ __('No clock-out') }}</span>@else—@endif</td>
                         @endif

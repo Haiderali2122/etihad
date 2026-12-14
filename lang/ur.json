@@ -2134,5 +2134,13 @@
     "Total bill": "کل بل",
     "Type or pick the supplier.": "سپلائر لکھیں یا چنیں۔",
     "Unpaid bills": "غیر ادا شدہ بل",
-    "Used up by the next bills": "اگلے بلوں میں لگ جائے گا"
+    "Used up by the next bills": "اگلے بلوں میں لگ جائے گا",
+    "Only Rs :n is still to be received.": "صرف Rs :n وصول ہونا باقی ہے۔",
+    "Rs :n received on the oldest sales; Rs :left still to be received.": "Rs :n سب سے پرانی فروخت پر وصول ہوئے؛ Rs :left ابھی وصول ہونا باقی ہے۔",
+    "Receive this amount on the oldest sales first?": "یہ رقم پہلے سب سے پرانی فروخت پر وصول کریں؟",
+    "Amount received (Rs)": "وصول شدہ رقم (Rs)",
+    "Still to receive: Rs :n": "باقی وصولی: Rs :n",
+    "Stayed :s": "رکا :s",
+    "late :l made up": "دیر :l پوری ہوئی",
+    "Came :l late, made up by staying on": ":l دیر سے آیا، زیادہ رک کر پوری کی"
 }

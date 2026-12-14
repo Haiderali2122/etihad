@@ -37,14 +37,14 @@ class PayrollTimeController extends Controller
         abort_unless($payrollRun->isDraft(), 409, __('This payroll is finalized. Reopen it to make changes.'));
         $data = $request->validate([
             'line' => ['required', 'integer'],
-            'overtime_hours' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:744'],
+            'overtime_hours' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:744'],
             'late_absent_days' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:31'],
         ]);
         $line = $payrollRun->lines()->findOrFail($data['line']);
 
         if (array_key_exists('overtime_hours', $data)) {
             $counted = (float) ($line->counted_overtime_hours ?? $line->overtime_hours);
-            $hours = $data['overtime_hours'] === null ? $counted : round((float) $data['overtime_hours'], 2);
+            $hours = $data['overtime_hours'] === null ? $counted : (int) $data['overtime_hours'];
             $line->overtime_hours = $hours;
             $line->overtime_overridden = abs($hours - $counted) >= 0.01;
             $line->overtime_amount = PressMath::roundToTen($line->overtimeRate($payrollRun->rules ?? []) * $hours);

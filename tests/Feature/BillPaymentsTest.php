@@ -277,6 +277,27 @@ class BillPaymentsTest extends TestCase
             ->assertSee('0 entries for &quot;nut&quot;: Rs 0', false);
     }
 
+    public function test_money_received_for_raddi_marks_the_oldest_sales_first(): void
+    {
+        $owner = User::factory()->owner()->create();
+        $raddi = $this->category('Raddi');
+        foreach ([3, 2, 1] as $daysAgo) {
+            $this->actingAs($owner)->post(route('sales.store', $raddi), [
+                'sold_on' => today()->subDays($daysAgo)->toDateString(),
+                'items' => [['item' => 'Raddi', 'quantity' => '100', 'rate' => '2000']],
+            ])->assertSessionHasNoErrors();
+        }
+        [$oldest, $middle, $newest] = Sale::query()->orderBy('sold_on')->get()->all();
+
+        // Rs 5 lakh against Rs 6 lakh owed: the two oldest are received in full, the newest in part.
+        $this->actingAs($owner)->post(route('sales.receive-all', $raddi), ['amount' => 700000, 'received_on' => today()->toDateString()])->assertSessionHasErrors('amount');
+        $this->actingAs($owner)->post(route('sales.receive-all', $raddi), ['amount' => 500000, 'received_on' => today()->toDateString()])->assertSessionHasNoErrors();
+        $this->assertSame(0, $oldest->refresh()->toReceive());
+        $this->assertSame(0, $middle->refresh()->toReceive());
+        $this->assertSame(100000, $newest->refresh()->toReceive());
+        $this->assertSame(0, Expense::query()->count());
+    }
+
     public function test_raddi_money_is_received_in_parts_and_shown_on_the_dashboard_apart_from_cash_out(): void
     {
         $owner = User::factory()->owner()->create();
@@ -294,7 +315,7 @@ class BillPaymentsTest extends TestCase
         $this->assertSame(2000, $sale->refresh()->toReceive());
 
         $this->actingAs($owner)->get(route('inventory.index', ['tab' => 'material-'.$raddi->id]))->assertOk()
-            ->assertSee('Rs 2,000 to receive')->assertSee(today()->subDays(1)->format('j M').': Rs 1,000')->assertSee('Receive all (Rs 2,000)');
+            ->assertSee('Rs 2,000 to receive')->assertSee(today()->subDays(1)->format('j M').': Rs 1,000')->assertSee('Still to receive: Rs 2,000')->assertSee('name="amount"', false);
         $this->actingAs($owner)->get(route('dashboard'))->assertOk()->assertSee('Raddi still to be received')->assertSee('Rs 2,000');
 
         $this->actingAs($owner)->post(route('sales.receive-all', $raddi), ['received_on' => today()->toDateString()])->assertSessionHasNoErrors();

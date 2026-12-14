@@ -74,9 +74,12 @@
                 </div>
                 <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">@can('expenses.create')
                     @if ($toReceive > 0)
-                        <form method="POST" action="{{ route('sales.receive-all', $material) }}" class="inline-form" style="display:inline-flex;gap:6px;align-items:center" onsubmit="return confirm(@js(__('Mark all Rs :n as received?', ['n' => number_format($toReceive)])))">@csrf
+                        {{-- Money received in one go: the oldest sales are marked received first. --}}
+                        <form method="POST" action="{{ route('sales.receive-all', $material) }}" class="inline-form" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap" onsubmit="return confirm(@js(__('Receive this amount on the oldest sales first?')))">@csrf
+                            <input class="select" style="width:130px" type="number" name="amount" min="1" max="{{ $toReceive }}" step="1" value="{{ $toReceive }}" required aria-label="{{ __('Amount received (Rs)') }}" title="{{ __('Amount received (Rs)') }}">
                             <input class="select" style="width:140px" type="date" name="received_on" value="{{ today()->toDateString() }}" max="{{ today()->toDateString() }}" required aria-label="{{ __('Received on') }}">
-                            <button class="btn good" type="submit"><x-icon name="check" />{{ __('Receive all (Rs :n)', ['n' => number_format($toReceive)]) }}</button>
+                            <button class="btn good" type="submit"><x-icon name="check" />{{ __('Receive') }}</button>
+                            <span class="meta">{{ __('Still to receive: Rs :n', ['n' => number_format($toReceive)]) }}</span>
                         </form>
                     @endif
                     <a class="btn primary" href="{{ route('sales.create', $material) }}"><x-icon name="plus" />{{ __('Add sale') }}</a>@endcan</div>

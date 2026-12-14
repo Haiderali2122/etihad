@@ -224,6 +224,31 @@ class Attendance extends Model
     }
 
     /**
+     * Overtime paid for the day: staying on first makes up for coming late, then what is left counts in whole
+     * hours, and 40 minutes or more over an hour makes another hour (1h 39m is 1 hour, 1h 40m is 2).
+     */
+    public function paidOvertimeMinutes(): int
+    {
+        return static::wholeHours(max(0, (int) $this->overtime_minutes - $this->lateMinutes()));
+    }
+
+    /**
+     * Late time still counted after the day's overtime has made up for it.
+     */
+    public function lateAfterOvertime(): int
+    {
+        return max(0, $this->lateMinutes() - (int) $this->overtime_minutes);
+    }
+
+    /**
+     * Minutes rounded to whole hours: 40 minutes or more past an hour counts as the next hour.
+     */
+    public static function wholeHours(int $minutes): int
+    {
+        return (intdiv($minutes, 60) + ($minutes % 60 >= 40 ? 1 : 0)) * 60;
+    }
+
+    /**
      * Early minutes: leaving within 15 minutes of the shift end is not early; before that the whole time counts.
      */
     public function earlyMinutes(): int
