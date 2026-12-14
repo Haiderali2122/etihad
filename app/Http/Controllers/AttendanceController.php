@@ -126,7 +126,8 @@ class AttendanceController extends Controller
             'rows.*.status' => ['nullable', Rule::enum(AttendanceStatus::class)],
             'rows.*.check_in' => ['nullable', 'date_format:H:i'],
             'rows.*.check_out' => ['nullable', 'date_format:H:i'],
-            'rows.*.overtime_hours' => ['nullable', 'numeric', 'min:0', 'max:48'],
+            'rows.*.overtime_hours' => ['nullable', 'integer', 'min:0', 'max:48'],
+            'rows.*.stayed_minutes' => ['nullable', 'integer', 'min:0', 'max:2880'],
             'rows.*.note' => ['nullable', 'string', 'max:255'],
         ]);
 
@@ -150,9 +151,9 @@ class AttendanceController extends Controller
                 'status' => $row['status'],
                 'check_in' => $present ? ($row['check_in'] ?? null) : null,
                 'check_out' => $present ? ($row['check_out'] ?? null) : null,
-                'overtime_minutes' => $present ? (int) round(((float) ($row['overtime_hours'] ?? 0)) * 60) : 0,
                 'note' => $row['note'] ?? null,
             ]);
+            $day->overtime_minutes = $present ? $this->overtimeFromPaid($day, (int) ($row['overtime_hours'] ?? 0), $row['stayed_minutes'] ?? null) : 0;
             // Only a row someone actually changed counts as entered by hand; untouched rows keep filling in from
             // the attendance machine.
             if ($day->exists && ! $this->changedByHand($day)) {
@@ -170,6 +171,20 @@ class AttendanceController extends Controller
 
         return redirect()->route('attendance.day', ['date' => $date])
             ->with('status', __('Attendance saved for :n people on :date.', ['n' => $saved, 'date' => Carbon::parse($date)->format('j M Y')]));
+    }
+
+    /**
+     * The box shows the overtime that will be paid. When it still matches the time stayed (late made up first, then
+     * whole hours), the time stayed is kept; a number typed over it is paid as typed, with the day's late made up.
+     */
+    private function overtimeFromPaid(Attendance $day, int $paidHours, int|string|null $stayed): int
+    {
+        $late = $day->lateMinutes();
+        if ($stayed !== null && Attendance::wholeHours(max(0, (int) $stayed - $late)) === $paidHours * 60) {
+            return (int) $stayed;
+        }
+
+        return $paidHours > 0 ? $paidHours * 60 + $late : 0;
     }
 
     public function importForm(): View

@@ -194,7 +194,7 @@ class PayrollAdvancesLoansE2ETest extends TestCase
         $day('2026-09-01', [$aslam->id => ['status' => 'absent'], $bilal->id => ['status' => 'present', 'overtime_hours' => 3]]);
         $day('2026-09-02', [$aslam->id => ['status' => 'present', 'overtime_hours' => 4], $bilal->id => ['status' => 'absent']]);
         $day('2026-09-03', [$aslam->id => ['status' => 'leave']]);
-        $day('2026-09-04', [$aslam->id => ['status' => 'present', 'overtime_hours' => 2.5]]);
+        $day('2026-09-04', [$aslam->id => ['status' => 'present', 'stayed_minutes' => 150, 'overtime_hours' => 2]]);
 
         $this->actingAs($this->owner)->post(route('salary-advances.store'), ['employee_id' => $aslam->id, 'given_on' => '2026-09-10', 'amount' => 3000, 'note' => 'Medicine'])
             ->assertSessionHasNoErrors()->assertRedirect();

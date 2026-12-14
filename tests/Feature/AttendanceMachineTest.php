@@ -142,7 +142,7 @@ class AttendanceMachineTest extends TestCase
         $owner = User::factory()->owner()->create();
         $bilal = Employee::factory()->create(['name' => 'Bilal']);
         // In at 10:00 and out at 6 PM: 1 hour late and 1 hour overtime.
-        $this->actingAs($owner)->put(route('attendance.save-day'), ['date' => '2026-11-17', 'rows' => [$bilal->id => ['status' => 'present', 'check_in' => '10:00', 'check_out' => '18:00', 'overtime_hours' => 1]]])->assertSessionHasNoErrors();
+        $this->actingAs($owner)->put(route('attendance.save-day'), ['date' => '2026-11-17', 'rows' => [$bilal->id => ['status' => 'present', 'check_in' => '10:00', 'check_out' => '18:00', 'stayed_minutes' => 60, 'overtime_hours' => 0]]])->assertSessionHasNoErrors();
         // In at 9:08 and out at 4:30 PM: on time (within the 20 minutes' grace), 30 minutes early.
         $this->actingAs($owner)->put(route('attendance.save-day'), ['date' => '2026-11-18', 'rows' => [$bilal->id => ['status' => 'present', 'check_in' => '09:08', 'check_out' => '16:30']]])->assertSessionHasNoErrors();
 

@@ -175,14 +175,14 @@ class StaffAttendanceE2ETest extends TestCase
 
         $this->actingAs($this->owner)->put(route('attendance.save-day'), [
             'date' => '2026-10-26',
-            'rows' => [$employee->id => ['status' => 'present', 'check_in' => '09:00', 'check_out' => '20:00', 'overtime_hours' => 2.5, 'note' => 'late shift']],
+            'rows' => [$employee->id => ['status' => 'present', 'check_in' => '09:00', 'check_out' => '20:00', 'overtime_hours' => 2, 'note' => 'late shift']],
         ])->assertSessionHasNoErrors();
         $this->actingAs($this->owner)->put(route('attendance.save-day'), [
             'date' => '2026-10-27', 'rows' => [$employee->id => ['status' => 'absent']],
         ])->assertSessionHasNoErrors();
 
         $record = $employee->attendances()->whereDate('date', '2026-10-26')->sole();
-        $this->assertSame(150, $record->overtime_minutes);
+        $this->assertSame(120, $record->overtime_minutes);
         $this->assertSame('manual', $record->source);
         $this->assertSame('late shift', $record->note);
 
@@ -457,7 +457,7 @@ class StaffAttendanceE2ETest extends TestCase
 
         $this->actingAs($this->owner)->put(route('attendance.save-day'), ['date' => '2026-10-20', 'rows' => [
             $a->id => ['status' => 'off', 'check_in' => '09:00', 'check_out' => '17:00', 'overtime_hours' => 3],
-            $b->id => ['status' => 'present', 'check_in' => '09:00', 'check_out' => '17:00', 'overtime_hours' => 0.25],
+            $b->id => ['status' => 'present', 'check_in' => '09:00', 'check_out' => '17:00', 'stayed_minutes' => 15, 'overtime_hours' => 0],
         ]])->assertSessionHasNoErrors()->assertSessionHas('status', 'Attendance saved for 2 people on 20 Oct 2026.');
 
         $off = $a->attendances()->sole();

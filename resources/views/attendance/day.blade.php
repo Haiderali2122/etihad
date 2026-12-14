@@ -57,7 +57,7 @@
             </div>
         </div>
         <div class="tbl-wrap"><table>
-            <thead><tr><th style="width:34px"><input type="checkbox" id="tickAll" aria-label="{{ __('Select all') }}"></th><th>{{ __('Employee') }}</th><th>{{ __('Status') }}</th><th>{{ __('In') }}</th><th>{{ __('Out') }}</th><th>{{ __('Late') }}</th><th>{{ __('Early') }}</th><th>{{ __('Worked') }}</th><th>{{ __('Stayed (hours)') }}</th><th>{{ __('Paid overtime') }}</th><th>{{ __('All punches') }}</th><th>{{ __('Note') }}</th></tr></thead>
+            <thead><tr><th style="width:34px"><input type="checkbox" id="tickAll" aria-label="{{ __('Select all') }}"></th><th>{{ __('Employee') }}</th><th>{{ __('Status') }}</th><th>{{ __('In') }}</th><th>{{ __('Out') }}</th><th>{{ __('Late') }}</th><th>{{ __('Early') }}</th><th>{{ __('Worked') }}</th><th>{{ __('Overtime (hours)') }}</th><th>{{ __('All punches') }}</th><th>{{ __('Note') }}</th></tr></thead>
             <tbody>
             @foreach ($employees as $e)
                 @php
@@ -83,8 +83,7 @@
                     <td class="num att-late" style="white-space:nowrap" data-late>@if ($r){{ \App\Models\Attendance::hm($r->lateAfterOvertime()) }}@if ($r->lateMinutes() > $r->lateAfterOvertime())<div class="meta">{{ __('Came :l late, made up', ['l' => \App\Models\Attendance::hm($r->lateMinutes())]) }}</div>@endif @else—@endif</td>
                     <td class="num att-early" style="white-space:nowrap" data-early>{{ $r && ! $e->office_staff ? \App\Models\Attendance::hm($r->earlyMinutes()) : '—' }}</td>
                     <td class="num" style="white-space:nowrap" data-worked>{{ $worked ?? '—' }}</td>
-                    <td>@if ($e->office_staff)<input class="att-ot" type="hidden" value=""><span class="muted" title="{{ __('Office staff — attendance not counted, full salary (no absences, late, missed clock-in/out or overtime)') }}">{{ __('Office') }}</span>@else<input class="select att-ot" type="number" step="any" min="0" max="48" name="rows[{{ $e->id }}][overtime_hours]" value="{{ $old('overtime_hours', $r && $r->overtime_minutes ? round($r->overtime_minutes / 60, 2) : null) }}" style="width:90px" aria-label="{{ __('Stayed (hours)') }}">@endif</td>
-                    <td class="num" style="white-space:nowrap" data-paid>{{ $r && ! $e->office_staff ? \App\Models\Attendance::hm($r->paidOvertimeMinutes()) : '—' }}</td>
+                    <td>@if ($e->office_staff)<input class="att-ot" type="hidden" value=""><span class="muted" title="{{ __('Office staff — attendance not counted, full salary (no absences, late, missed clock-in/out or overtime)') }}">{{ __('Office') }}</span>@else<input type="hidden" class="att-stayed" name="rows[{{ $e->id }}][stayed_minutes]" value="{{ $old('stayed_minutes', $r?->overtime_minutes) }}"><input class="select att-ot" type="number" step="1" min="0" max="48" name="rows[{{ $e->id }}][overtime_hours]" value="{{ $old('overtime_hours', $r && $r->paidOvertimeMinutes() ? intdiv($r->paidOvertimeMinutes(), 60) : null) }}" style="width:90px" aria-label="{{ __('Overtime (hours)') }}" title="{{ __('Paid overtime: late made up first, 40 minutes or more makes an hour') }}">@if ($r && (int) $r->overtime_minutes !== $r->paidOvertimeMinutes())<div class="meta" data-stayed-note>{{ __('Stayed :s', ['s' => \App\Models\Attendance::hm((int) $r->overtime_minutes)]) }}</div>@endif @endif</td>
                     <td style="min-width:140px">
                         @if ($r && $r->sessions)
                             {{-- The machine's punches paired in order: each line is one in and its out. --}}
@@ -124,30 +123,34 @@
                     return [i, o];
                 };
                 document.querySelectorAll('[data-row]').forEach(row => {
-                    const status = row.querySelector('.att-status'), inp = row.querySelector('[name$="[check_in]"]'), out = row.querySelector('[name$="[check_out]"]'), ot = row.querySelector('.att-ot');
+                    const status = row.querySelector('.att-status'), inp = row.querySelector('[name$="[check_in]"]'), out = row.querySelector('[name$="[check_out]"]'), ot = row.querySelector('.att-ot'), stayed = row.querySelector('.att-stayed');
                     const sync = () => { const present = status.value === 'present'; [inp, out, ot].forEach(el => el.disabled = !present); };
                     // Late after the shift start, early before its end, overtime after its end.
                     const s = shifts[row.dataset.shift] || shifts.day, office = row.dataset.office === '1';
-                    const calc = () => {
+                    // fromTimes: the In or Out changed, so the time stayed is worked out again and the box gets its paid hours.
+                    const calc = (fromTimes = false) => {
                         const [i, o] = clock(inp.value, out.value, s), present = status.value === 'present';
                         const late = present && !sunday && i !== null ? beyond(Math.max(0, i - s[0]), s[2]) : 0;
                         const early = present && !sunday && !office && o !== null ? beyond(Math.max(0, s[1] - o), s[3]) : 0;
                         row.querySelector('[data-early]').textContent = hm(early);
                         row.querySelector('[data-worked]').textContent = i !== null && o !== null ? hm(o - i) : '—';
-                        if (o !== null && !office) {
+                        if (fromTimes && o !== null && !office) {
                             // Sunday: all of it is overtime. Working until 4 hours before the next shift adds those 4 hours for sleep.
                             const extra = o >= s[0] + 1440 - stayOver - s[4] ? stayOver : 0;
                             const otMin = sunday ? (i !== null ? o - i : 0) + extra : beyond(Math.max(0, o - s[1]), s[4]) + extra;
-                            ot.value = Math.round(otMin / 60 * 100) / 100 || '';
+                            stayed.value = otMin;
+                            ot.value = wholeHours(Math.max(0, otMin - late)) / 60 || '';
+                            row.querySelector('[data-stayed-note]')?.remove();
                         }
-                        const otNow = present && !office ? Math.round((+ot.value || 0) * 60) : 0;
-                        const netLate = Math.max(0, late - otNow), paid = wholeHours(Math.max(0, otNow - late));
+                        // As saved: the paid hours keep the time stayed while they still match it; typed over, the late is made up.
+                        const typed = present && !office ? Math.max(0, Math.round(+ot.value || 0)) : 0, st = stayed ? +stayed.value || 0 : 0;
+                        const keeps = stayed && stayed.value !== '' && wholeHours(Math.max(0, st - late)) === typed * 60;
+                        const netLate = keeps ? Math.max(0, late - st) : (typed > 0 ? 0 : late), paid = typed * 60;
                         row.querySelector('[data-late]').textContent = hm(netLate) + (late > netLate ? ' (' + @js(__('came :l late, made up', ['l' => '#'])).replace('#', hm(late)) + ')' : '');
-                        row.querySelector('[data-paid]').textContent = office ? '—' : hm(paid);
                         const dot = row.querySelector('[data-dot]');
                         dot.className = 'att-dot ' + (status.value === 'absent' ? 'absent' : !present ? '' : netLate > 0 ? 'late' : paid > 0 ? 'overtime' : 'present');
                     };
-                    status.addEventListener('change', () => { sync(); calc(); }); inp.addEventListener('change', calc); out.addEventListener('change', calc); ot.addEventListener('input', calc);
+                    status.addEventListener('change', () => { sync(); calc(true); }); inp.addEventListener('change', () => calc(true)); out.addEventListener('change', () => calc(true)); ot.addEventListener('input', () => calc());
                     sync();
                 });
                 // The cards at the top filter the rows: present, absent (incl. no punch), late, overtime, missing punch.

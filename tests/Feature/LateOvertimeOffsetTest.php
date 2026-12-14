@@ -6,6 +6,7 @@ use App\Enums\AttendanceStatus;
 use App\Models\Attendance;
 use App\Models\Employee;
 use App\Models\Setting;
+use App\Models\User;
 use App\Support\PayrollCalculator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -59,18 +60,40 @@ class LateOvertimeOffsetTest extends TestCase
         $this->assertSame(4.0, (float) $line->overtime_hours, '0 + 1 + 0 + 3 whole hours');
         $this->assertSame(60, $line->late_minutes, 'Only the late time overtime did not make up for');
     }
+
     public function test_the_attendance_pages_show_each_day_with_late_made_up_and_overtime_in_whole_hours(): void
     {
-        $owner = \App\Models\User::factory()->owner()->create();
+        $owner = User::factory()->owner()->create();
         $employee = Employee::factory()->create(['name' => 'Bilal', 'monthly_salary' => 30000, 'joined_on' => null, 'shift' => 'day']);
         // 40 minutes late, stayed 1h 30m: 50 minutes left, paid as 1 hour; nothing late.
         $this->day($employee, '2026-12-03', '09:40', 90);
 
         $this->actingAs($owner)->get(route('attendance.day', ['date' => '2026-12-03']))->assertOk()
-            ->assertSee('Paid overtime')->assertSee('Came 40m late, made up')
-            ->assertSee('data-late="0" data-ot="1"', false);
+            ->assertSee('name="rows['.$employee->id.'][overtime_hours]" value="1"', false)->assertSee('Stayed 1h 30m')
+            ->assertSee('Came 40m late, made up')->assertSee('data-late="0" data-ot="1"', false);
 
         $this->actingAs($owner)->get(route('attendance.index', ['month' => '2026-12']))->assertOk()
             ->assertSee('3: Present · 09:40–18:00 · OT 1h 00m', false)->assertDontSee('late 40m');
+    }
+
+    public function test_the_overtime_box_saves_paid_hours_keeping_the_time_stayed_while_it_matches(): void
+    {
+        $owner = User::factory()->owner()->create();
+        $employee = Employee::factory()->create(['monthly_salary' => 30000, 'joined_on' => null, 'shift' => 'day']);
+        $day = $this->day($employee, '2026-12-03', '09:40', 90);
+        $save = fn (array $row) => $this->actingAs($owner)->put(route('attendance.save-day'), ['date' => '2026-12-03',
+            'rows' => [$employee->id => ['status' => 'present', 'check_in' => '09:40', 'check_out' => '18:00', 'stayed_minutes' => 90] + $row]]);
+
+        // Saved as shown (1 hour): the 1h 30m stayed is kept.
+        $save(['overtime_hours' => 1])->assertSessionHasNoErrors();
+        $this->assertSame(90, $day->fresh()->overtime_minutes);
+
+        // 3 hours typed over it: 3 hours are paid and the 40 minutes late is made up.
+        $save(['overtime_hours' => 3])->assertSessionHasNoErrors();
+        $this->assertSame(180, $day->fresh()->paidOvertimeMinutes());
+        $this->assertSame(0, $day->fresh()->lateAfterOvertime());
+
+        // Whole hours only.
+        $save(['overtime_hours' => 1.5])->assertSessionHasErrors("rows.{$employee->id}.overtime_hours");
     }
 }
