@@ -304,9 +304,13 @@ class AttendanceMachineTest extends TestCase
         $this->assertSame(0, $duty->earlyMinutes());
         $this->assertFalse(Attendance::forDay($stayer->id, '2026-11-18')->exists);
 
-        // The swap Sunday: the whole 24 hours is overtime, with the 4 hours' sleep.
+        // The swap Sunday: the whole 24 hours is overtime, with no sleep hours, so 24 hours are paid and not 28.
         $this->push('ATTLOG', "71\t2026-11-22 09:00:00\t0\t15\n71\t2026-11-23 09:05:00\t1\t15\n", '12');
-        $this->assertSame(24 * 60 + 5 + 240, Attendance::forDay($stayer->id, '2026-11-22')->overtime_minutes);
+        $this->assertSame(24 * 60 + 5, Attendance::forDay($stayer->id, '2026-11-22')->overtime_minutes);
+        $this->assertSame(24 * 60, Attendance::forDay($stayer->id, '2026-11-22')->paidOvertimeMinutes());
+        // A Sunday until 5 AM adds none either, and nor does a weekday whose overtime is already 24 hours.
+        $this->assertSame(20 * 60, Attendance::overtimeForSessions('2026-11-22', [['09:00', '05:00']]));
+        $this->assertSame(24 * 60, Attendance::overtimeForSessions('2026-11-17', [['09:00', '17:00', 1]]));
 
         // A forgotten clock-out: the next morning's punch is followed by the day's clock-out, so it is that day's
         // clock-in and the first day has no clock-out for the manager to enter.

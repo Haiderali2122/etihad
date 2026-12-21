@@ -149,7 +149,8 @@ class Attendance extends Model
      * Sunday is the paid holiday, so all of Sunday's work is overtime. Other days: all time after the shift ends
      * (past the grace). The 4 hours before the next shift count as sleep: always when staying until it starts
      * (in at 9 AM, out at 9 AM = 16 hours + 4), and when leaving within those 4 hours only if the person comes in
-     * for that next shift (in at 9 AM, out at 5 AM, back at 9 AM = 12 hours + 4).
+     * for that next shift (in at 9 AM, out at 5 AM, back at 9 AM = 12 hours + 4). No sleep is added on Sunday, when
+     * the shifts swap and there is time to rest, nor when the overtime is already 24 hours.
      *
      * @param  list<array{0: ?string, 1: ?string, 2?: int}>  $sessions  each [in, out] as H:i, null for a missing
      *                                                                  punch, and whole days the Out is later
@@ -179,15 +180,20 @@ class Attendance extends Model
         if ($lastOut === null) {
             return 0;
         }
+        if (Carbon::parse($date)->isSunday()) {
+            return $worked;
+        }
+
+        $overtime = static::beyondGrace($after, $grace);
+        if (static::wholeHours($overtime) >= 1440) {
+            return $overtime;
+        }
+
         $nextStart = $start + 1440;
         $sleep = $lastOut >= $nextStart - $grace || ($comesNextDay && $lastOut >= $nextStart - static::StayOverAllowance - $grace)
             ? static::StayOverAllowance : 0;
 
-        if (Carbon::parse($date)->isSunday()) {
-            return $worked + $sleep;
-        }
-
-        return static::beyondGrace($after, $grace) + $sleep;
+        return $overtime + $sleep;
     }
 
     /**

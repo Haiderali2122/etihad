@@ -135,9 +135,11 @@
                         row.querySelector('[data-early]').textContent = hm(early);
                         row.querySelector('[data-worked]').textContent = i !== null && o !== null ? hm(o - i) : '—';
                         if (fromTimes && o !== null && !office) {
-                            // Sunday: all of it is overtime. Working until 4 hours before the next shift adds those 4 hours for sleep.
-                            const extra = o >= s[0] + 1440 - stayOver - s[4] ? stayOver : 0;
-                            const otMin = sunday ? (i !== null ? o - i : 0) + extra : beyond(Math.max(0, o - s[1]), s[4]) + extra;
+                            // Sunday: all of it is overtime, with no sleep hours. Other days, working until 4 hours before the next
+                            // shift adds those 4 hours for sleep, unless the overtime is already 24 hours.
+                            const after = beyond(Math.max(0, o - s[1]), s[4]);
+                            const extra = o >= s[0] + 1440 - stayOver - s[4] && wholeHours(after) < 1440 ? stayOver : 0;
+                            const otMin = sunday ? (i !== null ? o - i : 0) : after + extra;
                             stayed.value = otMin;
                             ot.value = wholeHours(Math.max(0, otMin - late)) / 60 || '';
                             row.querySelector('[data-stayed-note]')?.remove();
