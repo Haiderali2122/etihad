@@ -24,6 +24,8 @@
         ['route' => 'work-orders.index', 'match' => 'work-orders.*', 'icon' => 'orders', 'label' => __('Work orders'), 'can' => 'orders.view', 'count' => $activeOrders],
         ['route' => 'books.index', 'match' => 'books.*', 'icon' => 'book', 'label' => __('Books & formats'), 'can' => 'books.view'],
         ['route' => 'rim-loadings.index', 'match' => 'rim-loadings.*', 'icon' => 'truck', 'label' => __('Younus ka khata'), 'can' => 'orders.view'],
+        ['route' => 'outside-bills.printing', 'match' => 'outside-bills.printing', 'icon' => 'printer', 'label' => __('Outside press printing bill'), 'can' => 'orders.view'],
+        ['route' => 'outside-bills.office', 'match' => 'outside-bills.office', 'icon' => 'file', 'label' => __('Outer office work bill'), 'can' => 'orders.view'],
         ['route' => 'contractors.index', 'match' => ['contractors.*', 'contractor-jobs.*'], 'icon' => 'fold', 'label' => __('Folding & binding'), 'can' => 'orders.view'],
         ['route' => 'plate-jobs.index', 'match' => 'plate-jobs.*', 'icon' => 'file', 'label' => __('Plates'), 'can' => 'orders.view'],
         ['route' => 'processors.index', 'match' => 'processors.*', 'icon' => 'users', 'label' => __('Processors'), 'can' => 'orders.view'],

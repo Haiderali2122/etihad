@@ -1,5 +1,5 @@
 <x-layouts.app :title="__('Loading slip :n', ['n' => $dispatch->number])">
-    <x-page-head :title="__('Loading slip :n', ['n' => $dispatch->number])" :subtitle="$dispatch->buyer->name.', '.$dispatch->dispatched_on->format('j M Y')">
+    <x-page-head :title="__('Loading slip :n', ['n' => $dispatch->number])" :subtitle="($dispatch->buyer?->name ?? '—').', '.$dispatch->dispatched_on->format('j M Y')">
         <x-slot:actions>
             <a class="btn" href="{{ route('dispatches.index') }}">{{ __('Back') }}</a>
             @can('dispatch.manage')<a class="btn" href="{{ route('dispatches.edit', $dispatch) }}"><x-icon name="edit" />{{ __('Edit') }}</a>@endcan
@@ -11,7 +11,7 @@
         'title' => 'LOADING SLIP', 'titleUr' => 'لوڈنگ سلپ', 'no' => $dispatch->number,
         'lines' => array_values(array_filter([
             ['تاریخ', 'Date', $dispatch->dispatched_on->format('j M Y')],
-            ['خریدار', 'Buyer', $dispatch->buyer->name.($dispatch->destination ? ' — '.$dispatch->destination : '')],
+            ['خریدار', 'Buyer', ($dispatch->buyer?->name ?? '—').($dispatch->destination ? ' — '.$dispatch->destination : '')],
             ['کتاب', 'Book', $dispatch->bookName().($dispatch->workOrder ? ' ('.$dispatch->workOrder->number.')' : '')],
             ['بنڈل', 'Bundles', number_format($dispatch->bundles).' × '.$dispatch->copies_per_bundle.($dispatch->loose_copies ? ' + '.$dispatch->loose_copies.' loose' : '')],
             ['کل کاپیاں', 'Total copies', number_format($dispatch->copies)],

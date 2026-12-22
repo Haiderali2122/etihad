@@ -13,6 +13,9 @@ use App\Models\LoanRepayment;
 use App\Models\Machine;
 use App\Models\MachineRepair;
 use App\Models\MaterialBill;
+use App\Models\OutsideBill;
+use App\Models\OutsideBoardSend;
+use App\Models\OutsidePressPayment;
 use App\Models\OutsidePrintReceipt;
 use App\Models\PaperIssue;
 use App\Models\PaperLoan;
@@ -76,6 +79,9 @@ class RecordDeletionController extends Controller
         'younus-payment' => [YounusPayment::class, 'orders.manage'],
         'sale-receipt' => [SaleReceipt::class, 'expenses.create'],
         'press-return' => [PressReturn::class, 'paper.issue'],
+        'outside-bill' => [OutsideBill::class, 'orders.manage'],
+        'outside-press-payment' => [OutsidePressPayment::class, 'orders.manage'],
+        'outside-board-send' => [OutsideBoardSend::class, 'orders.manage'],
     ];
 
     public function destroy(Request $request, string $type, int $id): RedirectResponse

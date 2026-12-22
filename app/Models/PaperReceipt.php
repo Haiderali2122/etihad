@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\ApprovalStatus;
+use App\Enums\RimMove;
 use App\Models\Concerns\RecordsDeletion;
 use App\Models\Concerns\RequiresApproval;
 use App\Support\PaperStock;
@@ -11,11 +12,12 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * One truck of paper unloaded at the godown, recorded from the numbered receipt slip.
  */
-#[Fillable(['slip_no', 'received_at', 'party_id', 'paper_type_id', 'quantity', 'truck_no', 'godown_id', 'received_by', 'note', 'attachment', 'created_by'])]
+#[Fillable(['slip_no', 'received_at', 'party_id', 'paper_type_id', 'quantity', 'truck_no', 'truck_rent', 'labour_rate', 'godown_id', 'received_by', 'note', 'attachment', 'created_by'])]
 class PaperReceipt extends Model
 {
     /** @use HasFactory<PaperReceiptFactory> */
@@ -26,7 +28,54 @@ class PaperReceipt extends Model
         return [
             'received_at' => 'datetime',
             'quantity' => 'integer',
+            'truck_rent' => 'integer',
+            'labour_rate' => 'decimal:2',
         ];
+    }
+
+    public const TruckRent = 'Truck rent';
+
+    protected static function booted(): void
+    {
+        // A truck taken off the list takes its unpaid rent and labour out of Younus ka khata too.
+        static::deleting(function (self $receipt): void {
+            if (! $receipt->isFromKhata()) {
+                $receipt->rimLoadings()->whereNull('paid_on')->get()->each->delete();
+            }
+        });
+    }
+
+    /**
+     * Rims Younus brought in, entered in his khata (the khata line made this slip).
+     */
+    public function isFromKhata(): bool
+    {
+        return str_starts_with((string) $this->slip_no, 'YK-');
+    }
+
+    /**
+     * Lines in Younus ka khata for this truck: its rent and the labour for its rims.
+     *
+     * @return HasMany<RimLoading, $this>
+     */
+    public function rimLoadings(): HasMany
+    {
+        return $this->hasMany(RimLoading::class);
+    }
+
+    public function rentLine(): ?RimLoading
+    {
+        return $this->rimLoadings()->where('kind', RimMove::Other)->where('work_type', self::TruckRent)->first();
+    }
+
+    public function labourLine(): ?RimLoading
+    {
+        return $this->rimLoadings()->where('kind', RimMove::IntoGodown)->first();
+    }
+
+    public function labourAmount(): int
+    {
+        return $this->labour_rate === null ? 0 : RimLoading::price((float) $this->quantity, (float) $this->labour_rate);
     }
 
     /**
@@ -125,6 +174,9 @@ class PaperReceipt extends Model
      */
     public function deletionBlocker(): ?string
     {
+        if (! $this->isFromKhata() && $this->rimLoadings()->whereNotNull('paid_on')->exists()) {
+            return __('Its rent or labour is already paid in Younus ka khata.');
+        }
         if ($this->status === ApprovalStatus::Rejected) {
             return null;
         }

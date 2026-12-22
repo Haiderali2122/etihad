@@ -31,6 +31,7 @@ use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\MachineController;
 use App\Http\Controllers\MachineRepairController;
 use App\Http\Controllers\MaterialBillController;
+use App\Http\Controllers\OutsideBillController;
 use App\Http\Controllers\PaperIssueController;
 use App\Http\Controllers\PaperReceiptController;
 use App\Http\Controllers\PaperStockController;
@@ -113,6 +114,15 @@ Route::middleware('auth')->group(function () {
     Route::get('rim-loadings', [RimLoadingController::class, 'index'])->middleware('can:orders.view')->name('rim-loadings.index');
     Route::get('rim-loadings/receipt', [RimLoadingController::class, 'receipt'])->middleware('can:orders.view')->name('rim-loadings.receipt');
 
+    // Outside press printing bills and outer office work bills; each press or office is paid from its page.
+    Route::get('outside-bills/printing', [OutsideBillController::class, 'printing'])->middleware('can:orders.view')->name('outside-bills.printing');
+    Route::get('outside-bills/office-work', [OutsideBillController::class, 'office'])->middleware('can:orders.view')->name('outside-bills.office');
+    Route::middleware('can:orders.manage')->group(function () {
+        Route::post('outside-bills', [OutsideBillController::class, 'store'])->name('outside-bills.store');
+        Route::post('outside-presses/pay', [OutsideBillController::class, 'pay'])->name('outside-presses.pay');
+        Route::post('outside-presses/advance', [OutsideBillController::class, 'advance'])->name('outside-presses.advance');
+        Route::post('outside-presses/board', [OutsideBillController::class, 'board'])->name('outside-presses.board');
+    });
     Route::resource('contractors', ContractorController::class)
         ->middlewareFor(['index', 'show'], 'can:orders.view')
         ->middlewareFor(['create', 'store', 'edit', 'update', 'destroy'], 'can:contractors.manage');

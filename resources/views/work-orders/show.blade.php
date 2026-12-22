@@ -202,7 +202,7 @@
         <summary class="card-h" style="cursor:pointer"><div><h3>{{ __('Truck loading') }}</h3><div class="sub">{{ __(':done of :all copies loaded', ['done' => number_format($dispatched), 'all' => number_format($order->copies)]) }}</div></div>@can('dispatch.manage')@if ($order->canBeLoaded())<a class="btn sm primary" href="{{ route('dispatches.create', ['order' => $order->id]) }}"><x-icon name="truck" />{{ __('Load') }}</a>@endif @endcan</summary>
         <div class="card-b">
             @forelse ($order->dispatches as $d)
-                <a class="stat-line" href="{{ route('dispatches.show', $d) }}" style="color:inherit;text-decoration:none"><span>{{ $d->number }} · {{ $d->dispatched_on->format('j M') }} · {{ $d->buyer->name }}</span><b>{{ number_format($d->copies) }} {{ __('copies') }}</b></a>
+                <a class="stat-line" href="{{ route('dispatches.show', $d) }}" style="color:inherit;text-decoration:none"><span>{{ $d->number }} · {{ $d->dispatched_on->format('j M') }} · {{ $d->buyer?->name ?? '—' }}</span><b>{{ number_format($d->copies) }} {{ __('copies') }}</b></a>
             @empty
                 <div class="empty">{{ __('Nothing loaded yet') }}</div>
             @endforelse

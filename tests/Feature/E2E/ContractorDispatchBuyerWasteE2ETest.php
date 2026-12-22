@@ -508,17 +508,25 @@ class ContractorDispatchBuyerWasteE2ETest extends TestCase
         $this->get(route('buyers.show', $buyer))->assertOk()->assertSee('DSP-101')->assertSee('2 loads');
     }
 
-    public function test_dispatch_without_an_order_needs_a_book(): void
+    public function test_a_loading_saves_with_details_left_empty(): void
     {
         $buyer = $this->buyer();
         $format = BookFormat::factory()->create();
         $this->actingAs($this->owner);
 
-        $this->post(route('dispatches.store'), $this->load($buyer))->assertSessionHasErrors('book_format_id');
-        $this->post(route('dispatches.store'), $this->load($buyer, ['book_format_id' => $format->id]))->assertSessionHasNoErrors();
+        // No book, no buyer, no date, no bundles: it is still saved, to be filled in later.
+        $this->post(route('dispatches.store'), $this->load($buyer))->assertSessionHasNoErrors();
+        $this->post(route('dispatches.store'), ['note' => 'Truck came, details later'])->assertSessionHasNoErrors();
+        $blank = Dispatch::query()->latest('id')->first();
+        $this->assertNull($blank->buyer_id);
+        $this->assertSame(0, $blank->copies);
+        $this->assertSame(today()->toDateString(), $blank->dispatched_on->toDateString());
+        $this->get(route('dispatches.show', $blank))->assertOk();
+        $this->get(route('dispatches.index'))->assertOk();
 
-        $this->assertSame(250, Dispatch::query()->sole()->copies);
-        $this->get(route('dispatches.show', Dispatch::query()->sole()))->assertOk()->assertSee($format->book->name);
+        $this->post(route('dispatches.store'), $this->load($buyer, ['book_format_id' => $format->id]))->assertSessionHasNoErrors();
+        $this->assertSame(250, Dispatch::query()->latest('id')->first()->copies);
+        $this->get(route('dispatches.show', Dispatch::query()->latest('id')->first()))->assertOk()->assertSee($format->book->name);
     }
 
     public function test_dispatch_validation_errors(): void
@@ -530,12 +538,12 @@ class ContractorDispatchBuyerWasteE2ETest extends TestCase
         $this->actingAs($this->owner);
 
         $this->post(route('dispatches.store'), ['buyer_id' => $supplier->id] + $base)->assertSessionHasErrors('buyer_id');
-        $this->post(route('dispatches.store'), ['copies_per_bundle' => 0] + $base)->assertSessionHasErrors('copies_per_bundle');
+        $this->post(route('dispatches.store'), ['copies_per_bundle' => -1] + $base)->assertSessionHasErrors('copies_per_bundle');
         $this->post(route('dispatches.store'), ['bundles' => -1] + $base)->assertSessionHasErrors('bundles');
         $this->post(route('dispatches.store'), ['loose_copies' => -5] + $base)->assertSessionHasErrors('loose_copies');
         $this->post(route('dispatches.store'), ['labour_per_bundle' => -3] + $base)->assertSessionHasErrors('labour_per_bundle');
         $this->post(route('dispatches.store'), ['work_order_id' => 999] + $base)->assertSessionHasErrors('work_order_id');
-        $this->post(route('dispatches.store'), ['dispatched_on' => ''] + $base)->assertSessionHasErrors('dispatched_on');
+        $this->post(route('dispatches.store'), ['dispatched_on' => 'not a date'] + $base)->assertSessionHasErrors('dispatched_on');
         $this->assertDatabaseCount('dispatches', 0);
     }
 
@@ -570,17 +578,17 @@ class ContractorDispatchBuyerWasteE2ETest extends TestCase
     }
 
     /**
-     * A load of zero copies is refused.
+     * A load with no copies yet is saved, to be filled in later.
      */
-    public function test_a_load_of_zero_copies_is_refused(): void
+    public function test_a_load_of_zero_copies_is_saved(): void
     {
         $format = BookFormat::factory()->create();
         $buyer = $this->buyer();
 
         $this->actingAs($this->owner)->post(route('dispatches.store'), $this->load($buyer, ['book_format_id' => $format->id, 'bundles' => 0, 'loose_copies' => 0]))
-            ->assertSessionHasErrors();
+            ->assertSessionHasNoErrors();
 
-        $this->assertDatabaseCount('dispatches', 0);
+        $this->assertSame(0, Dispatch::query()->sole()->copies);
     }
 
     // ---------------------------------------------------------------- buyers

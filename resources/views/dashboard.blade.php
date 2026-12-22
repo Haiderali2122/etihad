@@ -45,6 +45,17 @@
         </x-kpi>
     </div>
 
+    @can('orders.view')@if ($board->isNotEmpty())
+        {{-- Each outer office: books it sent on to the board office and what it still has; opens its page. --}}
+        <div class="grid g4">
+            @foreach ($board as $office)
+                <x-kpi icon="book" :href="route('paper-presses.show', ['press' => $office['office']]).'#board'" :label="__(':office: sent to board', ['office' => $office['office']])" :tone="$office['left'] > 0 ? 'warn' : 'good'" :foot="__(':n still with them', ['n' => number_format($office['left'])])">
+                    {{ number_format($office['sent']) }}<small>{{ __('books') }}</small>
+                </x-kpi>
+            @endforeach
+        </div>
+    @endif @endcan
+
     @can('purchases.view')@if ($raddi['tab'])
         {{-- Raddi sales are money coming in: shown here on their own, never mixed with the manager's cash. --}}
         <div class="grid g3">

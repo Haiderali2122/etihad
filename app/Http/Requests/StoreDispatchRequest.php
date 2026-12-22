@@ -28,13 +28,14 @@ class StoreDispatchRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'dispatched_on' => ['required', 'date'],
-            'buyer_id' => ['required', Rule::exists('parties', 'id')->where('kind', PartyKind::Buyer->value)],
+            // Any detail may be left empty and filled in later; only what is typed is checked.
+            'dispatched_on' => ['nullable', 'date'],
+            'buyer_id' => ['nullable', Rule::exists('parties', 'id')->where('kind', PartyKind::Buyer->value)],
             'destination' => ['nullable', 'string', 'max:120'],
             'work_order_id' => ['nullable', 'exists:work_orders,id'],
-            'book_format_id' => ['nullable', 'required_without:work_order_id', 'exists:book_formats,id'],
-            'bundles' => ['required', 'integer', 'min:0'],
-            'copies_per_bundle' => ['required', 'integer', 'min:1'],
+            'book_format_id' => ['nullable', 'exists:book_formats,id'],
+            'bundles' => ['nullable', 'integer', 'min:0'],
+            'copies_per_bundle' => ['nullable', 'integer', 'min:0'],
             'loose_copies' => ['nullable', 'integer', 'min:0'],
             'labour_per_bundle' => ['nullable', 'numeric', 'min:0'],
             'labour_paid_to' => ['nullable', 'string', 'max:120'],
@@ -48,7 +49,7 @@ class StoreDispatchRequest extends FormRequest
     }
 
     /**
-     * A load must carry books, and an order can only be loaded once it is bound and only up to the copies it has left.
+     * An order can only be loaded once it is bound and only up to the copies it has left.
      *
      * @return array<int, callable>
      */
@@ -61,12 +62,6 @@ class StoreDispatchRequest extends FormRequest
                 }
 
                 $copies = $this->integer('bundles') * $this->integer('copies_per_bundle') + $this->integer('loose_copies');
-
-                if ($copies < 1) {
-                    $validator->errors()->add('copies', __('A load must have at least one copy.'));
-
-                    return;
-                }
 
                 $order = $this->filled('work_order_id') ? WorkOrder::query()->find($this->integer('work_order_id')) : null;
 

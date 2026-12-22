@@ -42,6 +42,10 @@ class StorePaperReceiptRequest extends FormRequest
             'paper_type_id' => ['required', 'exists:paper_types,id'],
             'quantity' => ['required', 'integer', 'min:1'],
             'truck_no' => ['nullable', 'string', 'max:30'],
+            'truck_rent' => ['nullable', 'integer', 'min:0', 'max:10000000'],
+            'rent_to_khata' => ['nullable', 'boolean'],
+            'labour_rate' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            'labour_to_khata' => ['nullable', 'boolean'],
             'godown_id' => ['required', Rule::exists('godowns', 'id')->where('is_active', true)],
             'received_by' => ['required', 'string', 'max:80'],
             'note' => ['nullable', 'string', 'max:255'],
@@ -54,6 +58,6 @@ class StorePaperReceiptRequest extends FormRequest
      */
     public function attributes(): array
     {
-        return ['godown_id' => __('unloaded in')];
+        return ['godown_id' => __('unloaded in'), 'truck_rent' => __('rent'), 'labour_rate' => __('labour per rim')];
     }
 }

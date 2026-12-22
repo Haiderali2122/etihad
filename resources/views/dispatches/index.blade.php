@@ -15,7 +15,7 @@
                 <tr data-href="{{ route('records.show', ['dispatch', $d->id]) }}">
                     <td><a class="main" href="{{ route('dispatches.show', $d) }}" style="color:inherit;text-decoration:none">{{ $d->number }}</a>@if ($d->workOrder)<div class="meta">{{ $d->workOrder->number }}</div>@endif</td>
                     <td>{{ $d->dispatched_on->format('j M Y') }}@if ($d->truck_no)<div class="meta">{{ $d->truck_no }}</div>@endif</td>
-                    <td>{{ $d->buyer->name }}<div class="meta">{{ $d->destination }}</div></td>
+                    <td>{{ $d->buyer?->name ?? '—' }}<div class="meta">{{ $d->destination }}</div></td>
                     <td>{{ $d->bookName() }}</td>
                     <td class="r num">{{ number_format($d->bundles) }}<div class="meta">× {{ $d->copies_per_bundle }}</div></td>
                     <td class="r num"><b>{{ number_format($d->copies) }}</b></td>

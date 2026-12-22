@@ -9,6 +9,7 @@ use App\Models\ExpenseItem;
 use App\Models\InventoryCategory;
 use App\Models\Machine;
 use App\Models\MachineRepair;
+use App\Models\OutsideBill;
 use App\Models\PaperIssue;
 use App\Models\PaperReceipt;
 use App\Models\Sale;
@@ -48,6 +49,7 @@ class DashboardController extends Controller
             'weekly' => $this->weeklyPaper(),
             'heads' => $this->spendByHead($monthStart, $monthEnd),
             'feed' => $this->activity(),
+            'board' => OutsideBill::boardStock(),
             // Raddi money coming in; kept apart from the manager's cash and Cash-out.
             'raddi' => [
                 'receivedToday' => (int) SaleReceipt::query()->whereDate('received_on', today())->sum('amount'),

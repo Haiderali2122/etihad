@@ -60,7 +60,7 @@ class DispatchController extends Controller
         $this->closeOrderIfLoaded($dispatch->workOrder);
 
         return redirect()->route('dispatches.show', $dispatch)->with('status', __(':number saved: :copies copies to :buyer.', [
-            'number' => $dispatch->number, 'copies' => number_format($dispatch->copies), 'buyer' => $dispatch->buyer->name,
+            'number' => $dispatch->number, 'copies' => number_format($dispatch->copies), 'buyer' => $dispatch->buyer?->name ?? '—',
         ]));
     }
 
@@ -106,6 +106,10 @@ class DispatchController extends Controller
     {
         $data = $request->safe()->except(['truck_front', 'truck_back', 'files']);
         $order = isset($data['work_order_id']) ? WorkOrder::query()->find($data['work_order_id']) : null;
+
+        $data['bundles'] = (int) ($data['bundles'] ?? 0);
+        $data['copies_per_bundle'] = (int) ($data['copies_per_bundle'] ?? 0);
+        $data['dispatched_on'] ??= $dispatch->dispatched_on?->toDateString() ?? today()->toDateString();
 
         $dispatch->fill(array_merge($data, [
             'book_format_id' => $data['book_format_id'] ?? $order?->book_format_id,

@@ -131,8 +131,13 @@ class RimLoading extends Model
 
     protected static function booted(): void
     {
-        // Rims brought into the godown leave stock again when their line is removed.
-        static::deleted(fn (self $line) => $line->paperReceipt?->delete());
+        // Rims Younus brought in (entered in his khata) leave stock again when their line is removed. A truck's
+        // rent or labour line is only a bill: removing it leaves the truck as it is.
+        static::deleted(function (self $line): void {
+            if ($line->paperReceipt?->isFromKhata()) {
+                $line->paperReceipt->delete();
+            }
+        });
     }
 
     public function deletionLabel(): string

@@ -11,7 +11,7 @@
             @csrf
             @if ($editing) @method('PUT') @endif
             <div class="card-b"><div class="form">
-                <x-field name="buyer_id" :label="__('Buyer')" :options="$buyers->pluck('name', 'id')" :value="$editing ? $dispatch->buyer_id : $buyerId" :placeholder="__('Choose buyer')" required />
+                <x-field name="buyer_id" :label="__('Buyer')" :options="$buyers->pluck('name', 'id')" :value="$editing ? $dispatch->buyer_id : $buyerId" :placeholder="__('Choose buyer')" />
                 <x-field name="destination" :label="__('Destination')" :value="$v('destination')" placeholder="Urdu Bazaar, Lahore" />
                 <x-field name="work_order_id" :label="__('Work order')" :options="$orders->mapWithKeys(fn ($o) => [$o->id => $o->number.' — '.$o->bookFormat->book->name.' ('.number_format($o->copies).')'])" :value="$editing ? $dispatch->work_order_id : $order?->id" :placeholder="__('Not from an order')" />
                 <div class="field" id="bookField">
@@ -22,8 +22,8 @@
                     </select>
                     @error('book_format_id')<span class="err">{{ $message }}</span>@enderror
                 </div>
-                <x-field name="bundles" type="number" min="0" :label="__('Bundles')" :value="$v('bundles')" required />
-                <x-field name="copies_per_bundle" type="number" min="1" :label="__('Copies per bundle')" :value="$v('copies_per_bundle')" required />
+                <x-field name="bundles" type="number" min="0" :label="__('Bundles')" :value="$v('bundles')" />
+                <x-field name="copies_per_bundle" type="number" min="0" :label="__('Copies per bundle')" :value="$v('copies_per_bundle')" />
                 <x-field name="loose_copies" type="number" min="0" :label="__('Loose copies')" :value="$editing ? $dispatch->loose_copies : 0" />
                 <x-field name="labour_per_bundle" type="number" step="0.01" min="0" :label="__('Labour per bundle (Rs)')" :value="$editing ? (float) $dispatch->labour_per_bundle : null" />
                 <div class="field full"><div class="calc">
@@ -33,7 +33,7 @@
                 </div>@error('copies')<span class="err">{{ $message }}</span>@enderror</div>
                 <x-field name="labour_paid_to" :label="__('Labour paid to')" :value="$v('labour_paid_to')" />
                 <x-field name="truck_no" :label="__('Truck / vehicle no.')" :value="$v('truck_no')" />
-                <x-field name="dispatched_on" type="date" :label="__('Date')" :value="$editing ? $dispatch->dispatched_on->toDateString() : today()->toDateString()" required />
+                <x-field name="dispatched_on" type="date" :label="__('Date')" :value="$editing ? $dispatch->dispatched_on->toDateString() : today()->toDateString()" />
                 <x-field name="note" :label="__('Note')" :value="$v('note')" />
                 <x-field name="truck_front" type="file" :label="__('Truck photo, front')" accept="image/*" :hint="$editing && $dispatch->truck_front ? __('Leave empty to keep the current photo.') : null" />
                 <x-field name="truck_back" type="file" :label="__('Truck photo, back')" accept="image/*" :hint="$editing && $dispatch->truck_back ? __('Leave empty to keep the current photo.') : null" />

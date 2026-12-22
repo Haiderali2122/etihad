@@ -5,6 +5,9 @@ namespace App\Http\Controllers;
 use App\Enums\PrintColour;
 use App\Enums\RimMove;
 use App\Models\Book;
+use App\Models\OutsideBill;
+use App\Models\OutsideBoardSend;
+use App\Models\OutsidePressPayment;
 use App\Models\PaperIssue;
 use App\Models\PressReturn;
 use App\Models\RimLoading;
@@ -26,12 +29,25 @@ class PressReturnController extends Controller
     {
         $press = trim((string) $request->query('press'));
         $issues = PressReturn::issuesTo($press)->with(['party', 'paperType'])->latest('issued_on')->latest('id')->get();
-        abort_if($press === '' || $issues->isEmpty(), 404);
+        $bills = OutsideBill::query()->forPress($press)->latest('billed_on')->latest('id')->get();
+        $payments = OutsidePressPayment::query()->forPress($press)->latest('paid_on')->latest('id')->get();
+        $boardSends = OutsideBoardSend::query()->forPress($press)->latest('sent_on')->latest('id')->get();
+        abort_if($press === '' || ($issues->isEmpty() && $bills->isEmpty() && $payments->isEmpty() && $boardSends->isEmpty()), 404);
 
         $returns = PressReturn::query()->forPress($press)->with('rimLoading')->latest('returned_on')->latest('id')->get();
+        $billed = (int) $bills->sum('amount');
+        $moneyGiven = (int) $payments->sum('amount');
 
         return view('paper.presses.show', [
-            'press' => $issues->first()->issued_to,
+            'press' => $issues->first()?->issued_to ?? $bills->first()?->press_name ?? $payments->first()?->press_name ?? $boardSends->first()->press_name,
+            'bills' => $bills,
+            'payments' => $payments,
+            'boardSends' => $boardSends,
+            'board' => OutsideBill::boardStock($press)->first(),
+            'billPaid' => OutsideBill::paidMap([$press]),
+            'billed' => $billed,
+            'moneyGiven' => $moneyGiven,
+            'owed' => $billed - $moneyGiven,
             'issues' => $issues,
             'returns' => $returns,
             // Each stock the rims came from: whose paper and which paper, with the rims sent from it.
