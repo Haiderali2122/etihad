@@ -2222,5 +2222,15 @@
     "Rent (truck), Rs": "کرایہ (ٹرک)، روپے",
     "paid": "ادا شدہ",
     "rent": "کرایہ",
-    "labour per rim": "مزدوری فی رِم"
+    "labour per rim": "مزدوری فی رِم",
+    "Book and forma": "کتاب اور فارمہ",
+    "Truck bill (rent + labour)": "ٹرک کا بل (کرایہ + مزدوری)",
+    "Paid by manager": "مینیجر نے ادا کیا",
+    "Already paid in Younus ka khata, so it stays there.": "یونس کے کھاتے میں ادا ہو چکا ہے، اس لیے وہیں رہے گا۔",
+    "Paid by manager: the bill comes off the manager's cash. Younus ka khata: it is added there to pay later.": "مینیجر نے ادا کیا: بل مینیجر کی نقدی سے نکلے گا۔ یونس کا کھاتہ: بعد میں ادائیگی کے لیے وہاں درج ہو گا۔",
+    "Truck rent and labour": "ٹرک کرایہ اور مزدوری",
+    ":name already took Rs :took, more than the advance salary of Rs :as.": ":name پہلے ہی Rs :took لے چکا ہے، جو ایڈوانس تنخواہ Rs :as سے زیادہ ہے۔",
+    "Printed rims an outside press sent back, billed per rim: the rate is per colour, so four colour is 4 × the rate. One row per bill; a new row opens once a row is filled in.": "باہر کے پریس سے چھپ کر واپس آئے رم، فی رم بل: ریٹ فی رنگ ہے، اس لیے فور کلر ریٹ کا 4 گنا ہے۔ ہر بل کی ایک لائن؛ ایک لائن پوری بھرنے پر نئی لائن کھلتی ہے۔",
+    "Work done at an outer office: rate × formas is the price of 1,000 books, × the books (in thousands). Tick pinning to add its rate per 1,000 books. One row per bill; a new row opens once a row is filled in.": "باہر کے دفتر کا کام: ریٹ × فارمے 1,000 کتابوں کی قیمت ہے، × کتابیں (ہزاروں میں)۔ پننگ کا ریٹ فی 1,000 کتب جوڑنے کے لیے پننگ پر نشان لگائیں۔ ہر بل کی ایک لائن؛ ایک لائن پوری بھرنے پر نئی لائن کھلتی ہے۔",
+    "Paid on the 22nd. Type what each person already took from the foreman, and the advance salary (usually :p% of salary) when it is given; the rest is handed over now. Mistakes are shown when you click Save advance salaries. The remaining salary and overtime are paid on the 10th of next month.": "22 تاریخ کو ادا۔ ہر فرد نے فورمین سے جو پہلے لیا وہ لکھیں، اور ایڈوانس تنخواہ (عموماً تنخواہ کا :p%) جب دی جائے؛ باقی ابھی دیا جائے گا۔ غلطیاں \"ایڈوانس تنخواہیں محفوظ کریں\" دبانے پر دکھائی جائیں گی۔ بقایا تنخواہ اور اوور ٹائم اگلے مہینے کی 10 تاریخ کو ادا ہوں گے۔"
 }

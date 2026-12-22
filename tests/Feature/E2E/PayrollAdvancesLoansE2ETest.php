@@ -205,7 +205,7 @@ class PayrollAdvancesLoansE2ETest extends TestCase
 
         // Mid-month advance on the 22nd at 50%.
         $this->actingAs($this->owner)->get(route('salary-advances.mid-month', ['month' => '2026-09']))->assertOk()
-            ->assertSee('value="22500"', false)->assertSee('value="15500"', false)->assertSee('value="2026-09-22"', false);
+            ->assertSee('placeholder="22500"', false)->assertSee('placeholder="15500"', false)->assertSee('value="2026-09-22"', false);
         $this->actingAs($this->owner)->post(route('salary-advances.mid-month.store'), ['month' => '2026-09', 'given_on' => '2026-09-22', 'as' => [$aslam->id => 22500, $bilal->id => 10000]])
             ->assertRedirect(route('salary-advances.mid-month', ['month' => '2026-09']));
         $this->assertSame(25500, $aslam->outstandingAdvances());
@@ -513,7 +513,7 @@ class PayrollAdvancesLoansE2ETest extends TestCase
 
         // 50% of 31,010 = 15,505 → rounded to 15,510; default date is the 22nd of this month.
         $this->actingAs($this->owner)->get(route('salary-advances.mid-month'))->assertOk()
-            ->assertSee('value="15510"', false)->assertSee('value="2026-10-22"', false)->assertDontSee('Gone Ghulam');
+            ->assertSee('placeholder="15510"', false)->assertSee('value="2026-10-22"', false)->assertDontSee('Gone Ghulam');
 
         Carbon::setTestNow('2026-02-10 09:00:00');
         $this->actingAs($this->owner)->get(route('salary-advances.mid-month'))->assertOk()->assertSee('value="2026-02-22"', false);

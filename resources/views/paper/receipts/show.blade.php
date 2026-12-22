@@ -30,6 +30,10 @@
                 {!! $line('نام پارٹی', 'Party', $receipt->party->name) !!}
                 {!! $line('کاغذ کی قسم', 'Paper type', $receipt->paperType->name) !!}
                 <div class="slip-two">{!! $line('کاغذ سائز', 'Size', $receipt->paperType->size.($receipt->paperType->gsm ? ' × '.$receipt->paperType->gsm : '')) !!}{!! $line('تعداد رم / پیکٹ', 'Rims / packets', number_format($receipt->quantity)) !!}</div>
+                @if ($receipt->truckCosts() > 0)
+                    <div class="slip-two">{!! $line('کرایہ', 'Rent', $receipt->truck_rent ? 'Rs '.number_format($receipt->truck_rent) : '') !!}{!! $line('مزدوری', 'Labour', $receipt->labourAmount() ? 'Rs '.number_format($receipt->labourAmount()).' ('.rtrim(rtrim(number_format((float) $receipt->labour_rate, 2), '0'), '.').' × '.number_format($receipt->quantity).')' : '') !!}</div>
+                    {!! $line('کل بل', 'Truck bill', 'Rs '.number_format($receipt->truckCosts()).match ($receipt->costs_paid_by) { \App\Models\PaperReceipt::PaidByManager => ' — '.__('Paid by manager'), \App\Models\PaperReceipt::PaidByKhata => ' — '.__('Younus ka khata'), default => '' }) !!}
+                @endif
                 <div class="slip-sign">
                     <div><div class="sig">{{ $receipt->received_by }}</div><div style="font-family:var(--urdu);font-size:13px;margin-top:4px">دستخط وصول کنندہ <span style="font-family:var(--ui);font-size:11px;color:var(--faint)">Received by</span></div></div>
                     <div class="slip-note"><span class="k">نوٹ</span>{{ __('Unloaded in :store', ['store' => $receipt->godown?->localName() ?? '—']) }}@if ($receipt->note)<br>{{ $receipt->note }}@endif</div>

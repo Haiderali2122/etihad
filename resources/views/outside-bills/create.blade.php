@@ -1,15 +1,14 @@
 @php
     $n = fn ($v) => rtrim(rtrim(number_format((float) $v, 3), '0'), '.');
     $title = $printing ? __('Outside press printing bill') : __('Outer office work bill');
-    $fields = $printing ? ['press_name', 'book_name', 'form_numbers', 'colour', 'rate', 'rims'] : ['press_name', 'book_name', 'forms', 'rate', 'books', 'pinning', 'pinning_rate'];
     $rows = array_values(array_filter((array) old('rows', []), fn ($r) => is_array($r) && collect($r)->except(['pinning', 'to_board'])->contains(fn ($v) => filled($v))));
     // Always one empty row at the end; filling it opens the next one.
     $rows[] = [];
 @endphp
 <x-layouts.app :title="$title">
     <x-page-head :title="$title" :subtitle="$printing
-        ? __('Printed rims an outside press sent back, billed per rim: the rate is per colour, so four colour is 4 × the rate. One row per bill; a new row opens as you fill one.')
-        : __('Work done at an outer office: rate × formas is the price of 1,000 books, × the books (in thousands). Tick pinning to add its rate per 1,000 books. One row per bill; a new row opens as you fill one.')" />
+        ? __('Printed rims an outside press sent back, billed per rim: the rate is per colour, so four colour is 4 × the rate. One row per bill; a new row opens once a row is filled in.')
+        : __('Work done at an outer office: rate × formas is the price of 1,000 books, × the books (in thousands). Tick pinning to add its rate per 1,000 books. One row per bill; a new row opens once a row is filled in.')" />
     @if ($errors->any())<div class="flash err" role="alert"><x-icon name="alert" />{{ $errors->first() }}</div>@endif
 
     @can('orders.manage')
@@ -25,8 +24,7 @@
                     <th style="width:54px">{{ __('Bill no.') }}</th>
                     <th style="min-width:170px">{{ $printing ? __('From which press') : __('Outer office') }}</th>
                     @if ($printing)
-                        <th style="min-width:170px">{{ __('Book') }}</th>
-                        <th style="width:100px">{{ __('Forma no.') }}</th>
+                        <th style="min-width:220px">{{ __('Book and forma') }}</th>
                         <th style="width:130px">{{ __('Colour') }}</th>
                         <th class="r" style="width:100px">{{ __('Rate') }}</th>
                         <th class="r" style="width:100px">{{ __('Rims') }}</th>
@@ -45,24 +43,23 @@
                 @foreach ($rows as $i => $row)
                     <tr>
                         <td class="num" data-no>{{ $nextNo + $loop->index }}</td>
-                        <td><input type="text" name="rows[{{ $i }}][press_name]" value="{{ $row['press_name'] ?? '' }}" list="pressList" maxlength="150" autocomplete="off" aria-label="{{ $printing ? __('From which press') : __('Outer office') }}" data-press></td>
+                        <td><input type="text" name="rows[{{ $i }}][press_name]" value="{{ $row['press_name'] ?? '' }}" list="pressList" maxlength="150" autocomplete="off" aria-label="{{ $printing ? __('From which press') : __('Outer office') }}" data-press data-need></td>
                         @if ($printing)
-                            <td><input type="text" name="rows[{{ $i }}][book_name]" value="{{ $row['book_name'] ?? '' }}" list="bookList" maxlength="150" autocomplete="off" aria-label="{{ __('Book') }}"></td>
-                            <td><input type="text" name="rows[{{ $i }}][form_numbers]" value="{{ $row['form_numbers'] ?? '' }}" list="formList" maxlength="80" autocomplete="off" aria-label="{{ __('Forma no.') }}"></td>
-                            <td><input type="text" name="rows[{{ $i }}][colour]" value="{{ $row['colour'] ?? '' }}" list="colourList" maxlength="40" autocomplete="off" aria-label="{{ __('Colour') }}" data-colour></td>
-                            <td><input type="number" step="0.01" min="0" name="rows[{{ $i }}][rate]" value="{{ $row['rate'] ?? '' }}" aria-label="{{ __('Rate') }}" style="text-align:end" data-rate></td>
-                            <td><input type="number" step="0.01" min="0" name="rows[{{ $i }}][rims]" value="{{ $row['rims'] ?? '' }}" aria-label="{{ __('Rims') }}" style="text-align:end" data-qty></td>
+                            <td><input type="text" name="rows[{{ $i }}][book_name]" value="{{ $row['book_name'] ?? '' }}" list="bookList" maxlength="150" autocomplete="off" aria-label="{{ __('Book and forma') }}" data-need></td>
+                            <td><input type="text" name="rows[{{ $i }}][colour]" value="{{ $row['colour'] ?? '' }}" list="colourList" maxlength="40" autocomplete="off" aria-label="{{ __('Colour') }}" data-colour data-need></td>
+                            <td><input type="number" step="0.01" min="0" name="rows[{{ $i }}][rate]" value="{{ $row['rate'] ?? '' }}" aria-label="{{ __('Rate') }}" style="text-align:end" data-rate data-need></td>
+                            <td><input type="number" step="0.01" min="0" name="rows[{{ $i }}][rims]" value="{{ $row['rims'] ?? '' }}" aria-label="{{ __('Rims') }}" style="text-align:end" data-qty data-need></td>
                         @else
-                            <td><input type="text" name="rows[{{ $i }}][book_name]" value="{{ $row['book_name'] ?? '' }}" list="bookList" maxlength="150" autocomplete="off" aria-label="{{ __('Book and format') }}" data-book></td>
-                            <td><input type="number" step="0.001" min="0" name="rows[{{ $i }}][forms]" value="{{ $row['forms'] ?? '' }}" aria-label="{{ __('Formas') }}" style="text-align:end" data-forms></td>
-                            <td><input type="number" step="0.01" min="0" name="rows[{{ $i }}][rate]" value="{{ $row['rate'] ?? '' }}" aria-label="{{ __('Rate') }}" style="text-align:end" data-rate></td>
-                            <td><input type="number" step="0.001" min="0" name="rows[{{ $i }}][books]" value="{{ $row['books'] ?? '' }}" aria-label="{{ __('Books (thousand)') }}" style="text-align:end" data-qty></td>
+                            <td><input type="text" name="rows[{{ $i }}][book_name]" value="{{ $row['book_name'] ?? '' }}" list="bookList" maxlength="150" autocomplete="off" aria-label="{{ __('Book and format') }}" data-book data-need></td>
+                            <td><input type="number" step="0.001" min="0" name="rows[{{ $i }}][forms]" value="{{ $row['forms'] ?? '' }}" aria-label="{{ __('Formas') }}" style="text-align:end" data-forms data-need></td>
+                            <td><input type="number" step="0.01" min="0" name="rows[{{ $i }}][rate]" value="{{ $row['rate'] ?? '' }}" aria-label="{{ __('Rate') }}" style="text-align:end" data-rate data-need></td>
+                            <td><input type="number" step="0.001" min="0" name="rows[{{ $i }}][books]" value="{{ $row['books'] ?? '' }}" aria-label="{{ __('Books (thousand)') }}" style="text-align:end" data-qty data-need></td>
                             <td style="white-space:nowrap">
-                                <label style="display:inline-flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" name="rows[{{ $i }}][pinning]" value="1" @checked(! empty($row['pinning'])) data-pin> {{ __('Pinning') }}</label>
+                                <label class="small-tick"><input type="checkbox" name="rows[{{ $i }}][pinning]" value="1" @checked(! empty($row['pinning'])) data-pin> {{ __('Pinning') }}</label>
                                 <input type="number" step="0.01" min="0" name="rows[{{ $i }}][pinning_rate]" value="{{ $row['pinning_rate'] ?? '' }}" placeholder="{{ __('Rate / 1000') }}" aria-label="{{ __('Pinning rate per 1,000 books') }}" style="width:96px;text-align:end" data-pin-rate @if (empty($row['pinning'])) hidden @endif>
                             </td>
                             <td style="white-space:nowrap">
-                                <label style="display:inline-flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" name="rows[{{ $i }}][to_board]" value="1" @checked(! empty($row['to_board'])) data-board> {{ __('Board') }}</label>
+                                <label class="small-tick"><input type="checkbox" name="rows[{{ $i }}][to_board]" value="1" @checked(! empty($row['to_board'])) data-board> {{ __('Board') }}</label>
                                 <input type="number" step="1" min="1" name="rows[{{ $i }}][board_books]" value="{{ $row['board_books'] ?? '' }}" placeholder="{{ __('Books') }}" aria-label="{{ __('Books sent to the board office') }}" style="width:96px;text-align:end" data-board-books @if (empty($row['to_board'])) hidden @endif>
                             </td>
                         @endif
@@ -71,12 +68,11 @@
                     </tr>
                 @endforeach
                 </tbody>
-                <tfoot><tr><td colspan="{{ $printing ? 7 : 8 }}" style="font-weight:700">{{ __('Total') }}</td><td class="r num"><b id="billTotal">Rs 0</b></td><td></td></tr></tfoot>
+                <tfoot><tr><td colspan="{{ $printing ? 6 : 8 }}" style="font-weight:700">{{ __('Total') }}</td><td class="r num"><b id="billTotal">Rs 0</b></td><td></td></tr></tfoot>
             </table></div>
             <datalist id="pressList">@foreach ($presses as $p)<option value="{{ $p }}">@endforeach</datalist>
             <datalist id="bookList">@foreach ($books as $b => $forms)<option value="{{ $b }}">@if ($forms){{ __(':n formas', ['n' => $n($forms)]) }}@endif</option>@endforeach</datalist>
             @if ($printing)
-                <datalist id="formList">@foreach ($formNumbers as $f)<option value="{{ $f }}">@endforeach</datalist>
                 <datalist id="colourList">@foreach ($colours as $c)<option value="{{ $c }}">@endforeach</datalist>
             @endif
             @foreach ($errors->get('rows.*') as $messages)<div class="err" style="padding:0 18px">{{ $messages[0] }}</div>@endforeach
@@ -179,6 +175,7 @@
                     return [(per1000 + pin) * num(tr, '[data-qty]'), per1000 ? 'Rs ' + per1000.toLocaleString('en-PK') + ' ' + @js(__('per 1,000 books')) : ''];
                 };
                 const filled = tr => [...tr.querySelectorAll('input')].some(el => el.type === 'checkbox' ? el.checked : el.value.trim() !== '');
+                const complete = tr => [...tr.querySelectorAll('[data-need]')].every(el => el.value.trim() !== '');
                 const refresh = () => {
                     let t = 0;
                     [...rows.children].forEach((tr, i) => {
@@ -191,10 +188,10 @@
                     total.textContent = fmt(t);
                 };
                 let next = rows.children.length;
-                // Once the last row has anything in it, a fresh row opens below with the same press or office.
+                // Once every box of the last row is filled in, a fresh row opens below.
                 const ensureBlankRow = () => {
                     const last = rows.lastElementChild;
-                    if (!last || !filled(last)) { return; }
+                    if (!last || !complete(last)) { return; }
                     const tr = last.cloneNode(true);
                     tr.querySelectorAll('input').forEach(el => {
                         el.name = el.name.replace(/rows\[\d+]/, `rows[${next}]`);

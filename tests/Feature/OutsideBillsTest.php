@@ -45,7 +45,9 @@ class OutsideBillsTest extends TestCase
         $this->actingAs($this->owner)->get(route('outside-bills.printing'))->assertOk()
             ->assertSee('Outside press printing bill')->assertSee('Outer office work bill')
             ->assertSee('<option value="Al-Noor Press">', false)->assertDontSee('<option value="Machine 1">', false)
-            ->assertSee('name="rows[0][press_name]"', false);
+            ->assertSee('name="rows[0][press_name]"', false)
+            // Book and forma are one box, picked from the saved books.
+            ->assertSee('Book and forma')->assertSee('name="rows[0][book_name]"', false)->assertDontSee('name="rows[0][form_numbers]"', false);
         $this->assertSame(['Al-Noor Press' => 40.0], OutsideBill::unbilledRims(), 'Picking the press fills in the 40 rims it sent back.');
 
         // Four colour at 150 a colour is 600 a rim; an empty row is left out; the name is spelled as the press's.

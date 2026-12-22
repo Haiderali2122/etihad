@@ -221,21 +221,20 @@ class OutsideBillController extends Controller
             'presses' => OutsideBill::pressNames(),
             'unbilledRims' => OutsideBill::unbilledRims(),
             'books' => $this->books($kind),
-            'formNumbers' => PressReturn::query()->whereNotNull('form_numbers')->distinct()->orderBy('form_numbers')->pluck('form_numbers')
-                ->merge(OutsideBill::query()->whereNotNull('form_numbers')->distinct()->pluck('form_numbers'))->unique()->values(),
             'colours' => collect(OutsideBill::Colours)->merge(OutsideBill::query()->whereNotNull('colour')->distinct()->pluck('colour'))
                 ->unique(fn (string $c) => mb_strtolower(trim($c)))->values(),
         ]);
     }
 
     /**
-     * Book names to offer, each with its formas when known (from Books & formats, or an earlier bill).
+     * Saved books to offer, each as book and format with its formas when known (from Books & formats, or an
+     * earlier bill), so one box holds both.
      *
      * @return Collection<string, float|null>
      */
     private function books(string $kind): Collection
     {
-        $formats = BookFormat::query()->with('book')->get()->filter(fn (BookFormat $f) => $f->book !== null)
+        $formats = BookFormat::query()->with('book')->get()->toBase()->filter(fn (BookFormat $f) => $f->book !== null)
             ->mapWithKeys(fn (BookFormat $f) => [trim($f->book->name.(filled($f->name) ? ' — '.$f->name : '')) => (float) $f->forms]);
         $earlier = OutsideBill::query()->where('kind', $kind)->latest('id')->get(['book_name', 'forms'])
             ->mapWithKeys(fn (OutsideBill $b) => [$b->book_name => $b->forms !== null ? (float) $b->forms : null]);
@@ -243,7 +242,6 @@ class OutsideBillController extends Controller
             ->merge(PressReturn::query()->whereNotNull('book_name')->distinct()->pluck('book_name'))
             ->mapWithKeys(fn (string $n) => [$n => null]);
 
-        return ($kind === OutsideBill::Printing ? $names->merge($earlier) : $formats->merge($earlier)->union($names))
-            ->sortKeys()->map(fn ($v) => $v);
+        return $formats->merge($earlier)->union($names)->sortKeys();
     }
 }

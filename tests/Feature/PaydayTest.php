@@ -82,7 +82,7 @@ class PaydayTest extends TestCase
         $this->actingAs($this->owner)->get(route('salary-advances.mid-month', ['month' => '2026-11']))->assertOk()
             ->assertSee('Advance salary')->assertSee('Already taken')->assertSee('Give now')
             ->assertSeeInOrder(['Ghulam Rasool', 'Ali', 'Ahmed', 'Asad', 'Haseeb', 'Bilal Khan']) // foreman, then his team by number
-            ->assertSee('value="15000"', false); // half of a 30,000 salary to start with
+            ->assertSee('placeholder="15000"', false); // empty, with half of a 30,000 salary as the hint
 
         $this->save22nd(
             ['Ali' => 20000, 'Ahmed' => 15000, 'Asad' => 15000, 'Haseeb' => 15000, 'Ghulam Rasool' => 25000, 'Bilal Khan' => 13500],
@@ -120,6 +120,37 @@ class PaydayTest extends TestCase
 
         // Raising Asad's advance salary to cover what he took is accepted.
         $this->save22nd(['Asad' => 20000], ['Asad' => 18000], 18000)->assertSessionHasNoErrors();
+    }
+
+    public function test_the_manager_keeps_what_he_types_and_mistakes_show_on_the_final_save(): void
+    {
+        $manager = User::factory()->create();
+        $ali = $this->team['Ali'];
+        $this->giveForeman('2026-11-12', 10000);
+
+        // The manager can type both boxes; the advance salary starts empty.
+        $this->actingAs($manager)->get(route('salary-advances.mid-month', ['month' => '2026-11']))->assertOk()
+            ->assertSee('name="as['.$ali->id.']"', false)->assertSee('name="taken['.$ali->id.']"', false)->assertSee('placeholder="15000"', false);
+
+        // Only "already taken" typed, advance salary left empty: the row keeps it, no error yet.
+        $row = fn (array $values) => $this->actingAs($manager)->postJson(route('salary-advances.mid-month.store'), ['month' => '2026-11', 'given_on' => '2026-11-22', 'only' => $ali->id] + $values);
+        $row(['taken' => [$ali->id => 4000]])->assertOk();
+        $record = SalaryAdvance::query()->where('employee_id', $ali->id)->sole();
+        $this->assertSame([0, 4000], [$record->amount, $record->taken_from_foreman]);
+        $this->assertNull($record->cashOutExpense, 'nothing handed over yet');
+        $this->actingAs($manager)->get(route('salary-advances.mid-month', ['month' => '2026-11']))->assertSee('value="4000"', false);
+
+        // The final save shows the mistake.
+        $this->actingAs($manager)->post(route('salary-advances.mid-month.store'), [
+            'month' => '2026-11', 'given_on' => '2026-11-22', 'taken' => [$ali->id => 4000],
+        ])->assertSessionHasErrors(['as.'.$ali->id => 'Ali already took Rs 4,000, more than the advance salary of Rs 0.']);
+        $this->assertSame(4000, $record->refresh()->taken_from_foreman);
+
+        // With the advance salary typed, it saves.
+        $this->actingAs($manager)->post(route('salary-advances.mid-month.store'), [
+            'month' => '2026-11', 'given_on' => '2026-11-22', 'as' => [$ali->id => 15000, $this->foreman->id => 25000], 'taken' => [$ali->id => 4000],
+        ])->assertSessionHasNoErrors();
+        $this->assertSame([15000, 4000], [$record->refresh()->amount, $record->taken_from_foreman]);
     }
 
     public function test_the_10th_pays_the_rest_less_the_second_round_of_kharcha(): void
@@ -261,7 +292,7 @@ class PaydayTest extends TestCase
         $this->assertSame(2000, $line->refresh()->taken_from_foreman);
     }
 
-    public function test_a_row_saves_itself_as_it_is_typed_and_says_why_when_it_cannot(): void
+    public function test_a_row_saves_itself_as_it_is_typed(): void
     {
         $ali = $this->team['Ali'];
         $this->giveForeman('2026-11-12', 20000);
@@ -271,11 +302,11 @@ class PaydayTest extends TestCase
         $post([$ali->id => 15000], [$ali->id => 4000])->assertOk()->assertJsonPath('message', fn ($m) => str_contains($m, 'Rs 11,000'));
         $this->assertSame([15000, 4000], [SalaryAdvance::query()->sole()->amount, SalaryAdvance::query()->sole()->taken_from_foreman]);
 
-        // Typed again: the same record changes; a mistake is explained, not saved.
+        // Typed again: the same record changes; a row that does not add up is still kept as typed.
         $post([$ali->id => 16000], [$ali->id => 4000])->assertOk();
         $this->assertSame(16000, SalaryAdvance::query()->sole()->amount);
-        $post([$ali->id => 3000], [$ali->id => 4000])->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'already took Rs 4,000'));
-        $this->assertSame(16000, SalaryAdvance::query()->sole()->amount);
+        $post([$ali->id => 3000], [$ali->id => 4000])->assertOk();
+        $this->assertSame([3000, 4000], [SalaryAdvance::query()->sole()->amount, SalaryAdvance::query()->sole()->taken_from_foreman]);
     }
 
     public function test_the_payroll_sheet_saves_itself_as_it_is_typed(): void

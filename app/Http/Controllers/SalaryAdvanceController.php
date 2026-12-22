@@ -81,7 +81,9 @@ class SalaryAdvanceController extends Controller
             ->each(function (Employee $e) use ($records, $rules): void {
                 $record = $records->get($e->id);
                 $e->setAttribute('advance_record', $record);
-                $e->setAttribute('as_amount', $record?->amount ?? PressMath::roundToTen($e->monthly_salary * $rules['mid_month_percent'] / 100));
+                // Empty until typed; the usual share of the salary is shown as a hint.
+                $e->setAttribute('as_amount', $record?->amount ?: null);
+                $e->setAttribute('as_hint', PressMath::roundToTen($e->monthly_salary * $rules['mid_month_percent'] / 100));
                 $e->setAttribute('taken', (int) ($record?->taken_from_foreman ?? 0));
             });
 
@@ -146,6 +148,9 @@ class SalaryAdvanceController extends Controller
         if ($only) {
             $errors = array_filter($errors, fn ($k) => $k === "cash.{$onlyForeman}", ARRAY_FILTER_USE_KEY);
         }
+        // A row saving itself as it is typed keeps what was typed, even if it does not add up yet;
+        // the mistakes are shown when the whole sheet is saved.
+        $draft = $only && $request->expectsJson();
         foreach ($employees as $e) {
             if ($only && $e->id !== $only) {
                 continue;
@@ -155,10 +160,10 @@ class SalaryAdvanceController extends Controller
             if ($amount > $e->monthly_salary) {
                 $errors["as.{$e->id}"] = __(':name\'s advance salary cannot be more than the salary (Rs :n).', ['name' => $e->name, 'n' => number_format($e->monthly_salary)]);
             } elseif ($took > $amount) {
-                $errors["as.{$e->id}"] = __(':name already took Rs :took; raise the advance salary to at least that.', ['name' => $e->name, 'took' => number_format($took)]);
+                $errors["as.{$e->id}"] = __(':name already took Rs :took, more than the advance salary of Rs :as.', ['name' => $e->name, 'took' => number_format($took), 'as' => number_format($amount)]);
             }
         }
-        if ($errors) {
+        if ($errors && ! $draft) {
             // A row saving itself as it is typed: the reason is shown on that row.
             if ($request->expectsJson()) {
                 return response()->json(['message' => reset($errors), 'errors' => $errors], 422);
@@ -177,7 +182,7 @@ class SalaryAdvanceController extends Controller
                 }
                 $amount = $as[$e->id] ?? 0;
                 $record = $records->get($e->id);
-                if ($amount <= 0) {
+                if ($amount <= 0 && ($taken[$e->id] ?? 0) <= 0) {
                     $record?->delete();
 
                     continue;

@@ -3,7 +3,7 @@
     $fmt = fn ($n) => number_format((int) $n);
 @endphp
 <x-layouts.app :title="__('Advance salary')">
-    <x-page-head :title="__('Advance salary — :month', ['month' => $month->format('F Y')])" :subtitle="__('Paid on the 22nd. Advance salary starts at :p% of salary; change it if needed. Type what each person already took from the foreman; the rest is handed over now. The remaining salary and overtime are paid on the 10th of next month.', ['p' => \App\Models\InventoryItem::qty($percent)])">
+    <x-page-head :title="__('Advance salary — :month', ['month' => $month->format('F Y')])" :subtitle="__('Paid on the 22nd. Type what each person already took from the foreman, and the advance salary (usually :p% of salary) when it is given; the rest is handed over now. Mistakes are shown when you click Save advance salaries. The remaining salary and overtime are paid on the 10th of next month.', ['p' => \App\Models\InventoryItem::qty($percent)])">
         <x-slot:actions>
             <a class="btn" href="{{ route('salary-advances.mid-month', ['month' => $month->copy()->subMonth()->format('Y-m')]) }}"><x-icon name="back" />{{ $month->copy()->subMonth()->format('M Y') }}</a>
             <a class="btn" href="{{ route('salary-advances.mid-month', ['month' => $month->copy()->addMonth()->format('Y-m')]) }}">{{ $month->copy()->addMonth()->format('M Y') }}</a>
@@ -45,7 +45,7 @@
                     <td><b>{{ $e->localName() }}</b><div class="meta">{{ $e->code }} · {{ $e->is_foreman ? __('Foreman') : ($e->foreman ? __('Under :name', ['name' => $e->foreman->name]) : $e->designation) }}</div></td>
                     <td class="r num">Rs {{ $fmt($e->monthly_salary) }}</td>
                     <td class="r">
-                        <input class="select pay-in" type="number" min="0" max="{{ $e->monthly_salary }}" step="10" name="as[{{ $e->id }}]" value="{{ old("as.{$e->id}", $e->as_amount) }}" data-as aria-label="{{ __('Advance salary for :name', ['name' => $e->name]) }}" @disabled($locked)>
+                        <input class="select pay-in" type="number" min="0" max="{{ $e->monthly_salary }}" step="10" name="as[{{ $e->id }}]" value="{{ old("as.{$e->id}", $e->as_amount) }}" placeholder="{{ $e->as_hint }}" data-as aria-label="{{ __('Advance salary for :name', ['name' => $e->name]) }}" @disabled($locked)>
                         @error("as.{$e->id}")<div class="err">{{ $message }}</div>@enderror
                     </td>
                     <td class="r">
@@ -108,6 +108,7 @@
                     body.append('given_on', document.getElementById('given_on').value);
                     body.append('only', id);
                     body.append(`as[${id}]`, row.querySelector('[data-as]').value || 0);
+                    // Saved as typed, even if it does not add up yet; the reason is shown on the final Save.
                     const taken = row.querySelector('[data-taken]');
                     if (taken) { body.append(`taken[${id}]`, taken.value || 0); }
                     note.style.color = ''; note.textContent = @js(__('Saving…'));
@@ -115,7 +116,7 @@
                         const res = await fetch(form.action, { method: 'POST', body, headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
                         const json = await res.json().catch(() => ({}));
                         if (res.ok) { note.style.color = 'var(--good, #2f855a)'; note.textContent = '✓ ' + @js(__('Saved')); }
-                        else { note.style.color = 'var(--bad)'; note.textContent = json.message || @js(__('Not saved')); }
+                        else { note.style.color = ''; note.textContent = ''; }
                     } catch (e) { note.style.color = 'var(--bad)'; note.textContent = @js(__('Not saved — check the internet')); }
                 };
                 const queue = (row, wait) => { clearTimeout(timers.get(row)); timers.set(row, setTimeout(() => save(row), wait)); };

@@ -19,19 +19,25 @@
             <x-field name="paper_type_id" :label="__('Paper type and size')" :options="$paperTypes->mapWithKeys(fn ($t) => [$t->id => $t->code.' — '.$t->label()])" :value="$receipt?->paper_type_id" :placeholder="__('Choose paper')" required />
             <x-field name="quantity" type="number" min="1" :label="__('Rims / packets')" :value="$receipt?->quantity" required :hint="__('A full load is usually 776 rims.')" />
             <x-field name="truck_no" :label="__('Truck no.')" :value="$receipt?->truck_no" placeholder="LRL-1819" />
-            {{-- The truck's rent and the labour for its rims; each ticked one becomes a bill in Younus ka khata. --}}
+            {{-- The truck's rent and the labour for its rims, paid one way for both: by the manager off his cash, or as bills in Younus ka khata. --}}
             @php
-                $rentLine = $receipt?->rentLine();
-                $labourLine = $receipt?->labourLine();
+                $paidInKhata = $receipt?->rimLoadings()->whereNotNull('paid_on')->exists() ?? false;
+                $paidBy = old('costs_paid_by', $receipt?->costs_paid_by);
             @endphp
-            <div>
-                <x-field name="truck_rent" type="number" min="0" step="1" :label="__('Rent (truck), Rs')" :value="$receipt?->truck_rent" />
-                <label style="display:flex;gap:8px;align-items:center;cursor:pointer;margin-top:6px"><input type="hidden" name="rent_to_khata" value="0"><input type="checkbox" name="rent_to_khata" value="1" @checked(old('rent_to_khata', $rentLine !== null)) @disabled($rentLine?->isPaid())> {{ __('Add to Younus ka khata') }}@if ($rentLine?->isPaid()) <span class="muted">({{ __('paid') }})</span>@endif</label>
-            </div>
+            <x-field name="truck_rent" type="number" min="0" step="1" :label="__('Rent (truck), Rs')" :value="$receipt?->truck_rent" />
             <div>
                 <x-field name="labour_rate" type="number" min="0" step="0.01" :label="__('Labour per rim (Rs)')" :value="$editing ? $receipt->labour_rate : $lastLabourRate" />
                 <div class="muted" style="margin-top:4px">{{ __('Labour') }}: <b id="labourTotal">Rs 0</b></div>
-                <label style="display:flex;gap:8px;align-items:center;cursor:pointer;margin-top:6px"><input type="hidden" name="labour_to_khata" value="0"><input type="checkbox" name="labour_to_khata" value="1" @checked(old('labour_to_khata', $labourLine !== null)) @disabled($labourLine?->isPaid())> {{ __('Add to Younus ka khata') }}@if ($labourLine?->isPaid()) <span class="muted">({{ __('paid') }})</span>@endif</label>
+            </div>
+            <div class="field full">
+                <label>{{ __('Truck bill (rent + labour)') }}: <b id="truckTotal" class="num">Rs 0</b></label>
+                <input type="hidden" name="costs_paid_by" value="">
+                <div style="display:flex;flex-wrap:wrap;gap:18px;margin-top:4px">
+                    <label style="display:inline-flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" name="costs_paid_by" value="{{ \App\Models\PaperReceipt::PaidByManager }}" @checked($paidBy === \App\Models\PaperReceipt::PaidByManager) @disabled($paidInKhata) data-paid-by> {{ __('Paid by manager') }}</label>
+                    <label style="display:inline-flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" name="costs_paid_by" value="{{ \App\Models\PaperReceipt::PaidByKhata }}" @checked($paidBy === \App\Models\PaperReceipt::PaidByKhata) @disabled($paidInKhata) data-paid-by> {{ __('Add to Younus ka khata') }}</label>
+                </div>
+                @if ($paidInKhata)<input type="hidden" name="costs_paid_by" value="{{ \App\Models\PaperReceipt::PaidByKhata }}"><span class="hint">{{ __('Already paid in Younus ka khata, so it stays there.') }}</span>@endif
+                <span class="hint">{{ __('Paid by manager: the bill comes off the manager\'s cash. Younus ka khata: it is added there to pay later.') }}</span>
             </div>
             <x-field-other name="godown_id" :label="__('Unloaded in')" :options="$godowns->mapWithKeys(fn ($g) => [$g->id => $g->localName()])" :value="$editing ? $receipt->godown_id : ($godowns->count() === 1 ? $godowns->first()->id : null)" :placeholder="__('Choose location')" required />
             <x-field name="received_by" :label="__('Received by')" :value="$editing ? $receipt->received_by : $receivedBy" required />
@@ -45,9 +51,17 @@
     </form>
     <script>
         (() => {
-            const rims = document.getElementById('f_quantity'), rate = document.getElementById('f_labour_rate'), out = document.getElementById('labourTotal');
-            const calc = () => { out.textContent = 'Rs ' + Math.round((+rims.value || 0) * (+rate.value || 0)).toLocaleString('en-PK'); };
-            [rims, rate].forEach(el => el?.addEventListener('input', calc)); calc();
+            const rims = document.getElementById('f_quantity'), rate = document.getElementById('f_labour_rate'), rent = document.getElementById('f_truck_rent');
+            const out = document.getElementById('labourTotal'), total = document.getElementById('truckTotal'), rs = n => 'Rs ' + Math.round(n).toLocaleString('en-PK');
+            const calc = () => {
+                const labour = (+rims.value || 0) * (+rate.value || 0);
+                out.textContent = rs(labour);
+                total.textContent = rs(Math.round(labour) + (+rent.value || 0));
+            };
+            [rims, rate, rent].forEach(el => el?.addEventListener('input', calc)); calc();
+            // One way to pay both: ticking one unticks the other.
+            const boxes = document.querySelectorAll('[data-paid-by]');
+            boxes.forEach(box => box.addEventListener('change', () => { if (box.checked) { boxes.forEach(o => { if (o !== box) { o.checked = false; } }); } }));
         })();
     </script>
 </x-layouts.app>

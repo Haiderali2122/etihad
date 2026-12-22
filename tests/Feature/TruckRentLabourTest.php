@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\RimMove;
+use App\Models\CashFloat;
 use App\Models\Godown;
 use App\Models\PaperReceipt;
 use App\Models\PaperType;
@@ -13,8 +14,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * Receiving a truck takes its rent and the labour for its rims (a rate per rim); each, when ticked, becomes a bill
- * in Younus ka khata, paid there like any other line.
+ * Receiving a truck takes its rent and the labour for its rims (a rate per rim), paid one way for both: by the
+ * manager off his cash, or as bills in Younus ka khata, paid there like any other line.
  */
 class TruckRentLabourTest extends TestCase
 {
@@ -35,9 +36,10 @@ class TruckRentLabourTest extends TestCase
     {
         $owner = User::factory()->owner()->create();
         $this->actingAs($owner)->get(route('paper-receipts.create'))->assertOk()
-            ->assertSee('Rent (truck), Rs')->assertSee('Labour per rim (Rs)')->assertSee('Add to Younus ka khata');
+            ->assertSee('Rent (truck), Rs')->assertSee('Labour per rim (Rs)')->assertSee('Truck bill (rent + labour)')
+            ->assertSee('Paid by manager')->assertSee('Add to Younus ka khata');
 
-        $receipt = $this->receive($owner, ['truck_rent' => 15000, 'rent_to_khata' => 1, 'labour_rate' => 5, 'labour_to_khata' => 1]);
+        $receipt = $this->receive($owner, ['truck_rent' => 15000, 'labour_rate' => 5, 'costs_paid_by' => 'khata']);
 
         $this->assertSame(15000, $receipt->truck_rent);
         $rent = $receipt->rentLine();
@@ -52,10 +54,10 @@ class TruckRentLabourTest extends TestCase
         $this->actingAs($owner)->put(route('paper-receipts.update', $receipt), [
             'slip_no' => '6001', 'received_at' => now()->format('Y-m-d\TH:i'), 'party_id' => $receipt->party_id, 'paper_type_id' => $receipt->paper_type_id,
             'quantity' => 776, 'godown_id' => $receipt->godown_id, 'received_by' => 'Faisal',
-            'truck_rent' => 16000, 'rent_to_khata' => 1, 'labour_rate' => 5, 'labour_to_khata' => 0,
+            'truck_rent' => 16000, 'labour_rate' => 0, 'costs_paid_by' => 'khata',
         ])->assertSessionHasNoErrors();
         $this->assertSame(16000, $receipt->rentLine()->amount);
-        $this->assertNull($receipt->labourLine());
+        $this->assertNull($receipt->labourLine(), 'no labour rate, no labour line');
         $this->assertModelExists($receipt);
 
         // Deleting the rent line from the khata leaves the truck in stock.
@@ -73,10 +75,42 @@ class TruckRentLabourTest extends TestCase
         $this->assertSame(0, RimLoading::query()->count());
     }
 
+    public function test_paid_by_manager_comes_off_his_cash_not_the_khata(): void
+    {
+        $owner = User::factory()->owner()->create();
+        $manager = User::factory()->create();
+        CashFloat::factory()->create(['user_id' => $manager->id, 'amount' => 100000]);
+        $receipt = $this->receive($owner, ['truck_rent' => 15000, 'labour_rate' => 5, 'costs_paid_by' => 'manager']);
+
+        $this->assertSame(0, RimLoading::query()->count());
+        $expense = $receipt->cashOutExpense()->sole();
+        $this->assertSame(18880, $expense->amount, '15,000 rent + 776 rims × Rs 5');
+        $this->assertSame($manager->id, $expense->user_id);
+        $this->actingAs($owner)->get(route('paper-receipts.show', $receipt))->assertOk()->assertSee('Rs 18,880')->assertSee('Paid by manager');
+
+        // Switched to the khata: the cash-out goes and the lines are added.
+        $this->actingAs($owner)->put(route('paper-receipts.update', $receipt), [
+            'slip_no' => '6001', 'received_at' => now()->format('Y-m-d\TH:i'), 'party_id' => $receipt->party_id, 'paper_type_id' => $receipt->paper_type_id,
+            'quantity' => 776, 'godown_id' => $receipt->godown_id, 'received_by' => 'Faisal',
+            'truck_rent' => 15000, 'labour_rate' => 5, 'costs_paid_by' => 'khata',
+        ])->assertSessionHasNoErrors();
+        $this->assertNull($receipt->cashOutExpense()->first());
+        $this->assertSame(2, RimLoading::query()->count());
+
+        // Neither ticked: the costs stay on the slip only.
+        $this->actingAs($owner)->put(route('paper-receipts.update', $receipt), [
+            'slip_no' => '6001', 'received_at' => now()->format('Y-m-d\TH:i'), 'party_id' => $receipt->party_id, 'paper_type_id' => $receipt->paper_type_id,
+            'quantity' => 776, 'godown_id' => $receipt->godown_id, 'received_by' => 'Faisal',
+            'truck_rent' => 15000, 'labour_rate' => 5, 'costs_paid_by' => '',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(0, RimLoading::query()->count());
+        $this->assertNull($receipt->cashOutExpense()->first());
+    }
+
     public function test_a_truck_with_a_paid_rent_cannot_be_deleted(): void
     {
         $owner = User::factory()->owner()->create();
-        $receipt = $this->receive($owner, ['truck_rent' => 15000, 'rent_to_khata' => 1]);
+        $receipt = $this->receive($owner, ['truck_rent' => 15000, 'costs_paid_by' => 'khata']);
         $receipt->rentLine()->forceFill(['paid_on' => today()])->save();
 
         $this->assertNotNull($receipt->fresh()->deletionBlocker());

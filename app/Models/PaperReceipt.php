@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\ApprovalStatus;
 use App\Enums\RimMove;
+use App\Models\Concerns\RecordsCashOut;
 use App\Models\Concerns\RecordsDeletion;
 use App\Models\Concerns\RequiresApproval;
 use App\Support\PaperStock;
@@ -17,11 +18,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * One truck of paper unloaded at the godown, recorded from the numbered receipt slip.
  */
-#[Fillable(['slip_no', 'received_at', 'party_id', 'paper_type_id', 'quantity', 'truck_no', 'truck_rent', 'labour_rate', 'godown_id', 'received_by', 'note', 'attachment', 'created_by'])]
+#[Fillable(['slip_no', 'received_at', 'party_id', 'paper_type_id', 'quantity', 'truck_no', 'truck_rent', 'labour_rate', 'costs_paid_by', 'godown_id', 'received_by', 'note', 'attachment', 'created_by'])]
 class PaperReceipt extends Model
 {
     /** @use HasFactory<PaperReceiptFactory> */
-    use HasFactory, RecordsDeletion, RequiresApproval;
+    use HasFactory, RecordsCashOut, RecordsDeletion, RequiresApproval;
 
     protected function casts(): array
     {
@@ -34,6 +35,12 @@ class PaperReceipt extends Model
     }
 
     public const TruckRent = 'Truck rent';
+
+    /** The truck's rent and labour are paid by the manager off his cash. */
+    public const PaidByManager = 'manager';
+
+    /** The truck's rent and labour are bills in Younus ka khata. */
+    public const PaidByKhata = 'khata';
 
     protected static function booted(): void
     {
@@ -76,6 +83,51 @@ class PaperReceipt extends Model
     public function labourAmount(): int
     {
         return $this->labour_rate === null ? 0 : RimLoading::price((float) $this->quantity, (float) $this->labour_rate);
+    }
+
+    /**
+     * The truck's whole bill: its rent and the labour for its rims.
+     */
+    public function truckCosts(): int
+    {
+        return (int) $this->truck_rent + $this->labourAmount();
+    }
+
+    /**
+     * Paid by the manager: the rent and labour come off his cash, less anything already paid in the khata.
+     */
+    public function cashOut(): ?array
+    {
+        if ($this->costs_paid_by !== self::PaidByManager || $this->isFromKhata()) {
+            return null;
+        }
+        $paidInKhata = (int) $this->rimLoadings()->whereNotNull('paid_on')->sum('amount');
+
+        return [
+            'amount' => max(0, $this->truckCosts() - $paidInKhata),
+            'date' => $this->received_at,
+            'paid_to' => (string) ($this->truck_no ?: __('Truck')),
+            'reason' => trim('Truck rent and labour, slip '.$this->slip_no.($this->truck_no ? ', '.$this->truck_no : '')),
+            'head' => 'Truck rent and labour',
+        ];
+    }
+
+    public function cashOutUrl(): string
+    {
+        return route('paper-receipts.show', $this);
+    }
+
+    public function cashOutSource(): string
+    {
+        return __('Truck rent and labour');
+    }
+
+    /**
+     * Comes off the manager's cash, whoever enters it.
+     */
+    protected function cashOutPayer(): ?int
+    {
+        return $this->managerWithCash();
     }
 
     /**

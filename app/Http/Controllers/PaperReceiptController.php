@@ -39,7 +39,7 @@ class PaperReceiptController extends Controller
     public function store(StorePaperReceiptRequest $request): RedirectResponse
     {
         $receipt = DB::transaction(function () use ($request): PaperReceipt {
-            $receipt = PaperReceipt::create($request->safe()->except(['attachment', 'rent_to_khata', 'labour_to_khata']) + [
+            $receipt = PaperReceipt::create($request->safe()->except(['attachment']) + [
                 'attachment' => $this->storeAttachment($request, 'paper'),
                 'created_by' => $request->user()->id,
             ]);
@@ -75,7 +75,7 @@ class PaperReceiptController extends Controller
      */
     public function update(StorePaperReceiptRequest $request, PaperReceipt $paperReceipt, PaperStock $stock): RedirectResponse
     {
-        $data = $request->safe()->except(['attachment', 'rent_to_khata', 'labour_to_khata']);
+        $data = $request->safe()->except(['attachment']);
         $samePile = (int) $data['paper_type_id'] === $paperReceipt->paper_type_id && (int) $data['party_id'] === $paperReceipt->party_id;
         $leftInOldPile = $stock->available($paperReceipt->paper_type_id, $paperReceipt->party_id)
             - ($paperReceipt->status === ApprovalStatus::Rejected ? 0 : $paperReceipt->quantity)
@@ -101,21 +101,23 @@ class PaperReceiptController extends Controller
     }
 
     /**
-     * The truck's rent and the labour for its rims, each written in Younus ka khata when ticked: added, changed,
-     * or taken out again. A line Younus has already been paid for stays as it is.
+     * The truck's rent and the labour for its rims, written in Younus ka khata when it is to pay them: added,
+     * changed, or taken out again (paid by the manager instead, they come off his cash). A line Younus has
+     * already been paid for stays as it is.
      */
     private function syncKhata(PaperReceipt $receipt, Request $request): void
     {
         $receipt->loadMissing(['party', 'paperType']);
         $details = trim(__('Slip :no', ['no' => $receipt->slip_no]).' · '.$receipt->party?->name.($receipt->truck_no ? ' · '.$receipt->truck_no : ''));
         $on = $receipt->received_at->toDateString();
+        $toKhata = $receipt->costs_paid_by === PaperReceipt::PaidByKhata;
 
         $lines = [
-            [$receipt->rentLine(), $request->boolean('rent_to_khata') && $receipt->truck_rent > 0, [
+            [$receipt->rentLine(), $toKhata && $receipt->truck_rent > 0, [
                 'kind' => RimMove::Other, 'work_type' => PaperReceipt::TruckRent, 'rims' => 1, 'unit' => 'truck',
                 'rate_per_rim' => (int) $receipt->truck_rent, 'amount' => (int) $receipt->truck_rent,
             ]],
-            [$receipt->labourLine(), $request->boolean('labour_to_khata') && $receipt->labourAmount() > 0, [
+            [$receipt->labourLine(), $toKhata && $receipt->labourAmount() > 0, [
                 'kind' => RimMove::IntoGodown, 'work_type' => null, 'rims' => $receipt->quantity, 'unit' => 'rims',
                 'rate_per_rim' => (float) $receipt->labour_rate, 'amount' => $receipt->labourAmount(),
             ]],
