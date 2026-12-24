@@ -79,6 +79,7 @@
                 @error('shortage_stock')<span class="err">{{ $message }}</span>@enderror
             </div>
             <div class="field full" id="returnHint" hidden><div class="alert" style="background:var(--info-bg);color:var(--indigo)"><x-icon name="back" /><div>{{ __('Returns go back to the supplier as they are: enter only the quantity going out. No book or wastage is needed.') }}</div></div></div>
+            @include('paper.partials.truck-costs', ['model' => null, 'labourRate' => $lastLabourRate, 'quantityId' => 'f_quantity'])
             <x-field name="note" :label="__('Note')" full />
         </div></div>
         <div class="form-actions">
@@ -133,6 +134,7 @@
                     const base = f * c / sheets, need = Math.round(base * (1 + w / 100));
                     $('c_eq').textContent = `${f} × ${fmt(c)} ÷ ${sheets} = ${fmt(base)} + ${w}% = ${fmt(need)}`;
                     qty.value = need;
+                    qty.dispatchEvent(new Event('change'));
                     sync();
                 };
                 // Picking a book fills its forms, and its default paper if nothing is chosen yet.

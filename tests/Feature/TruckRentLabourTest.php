@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\RimMove;
 use App\Models\CashFloat;
 use App\Models\Godown;
+use App\Models\PaperIssue;
 use App\Models\PaperReceipt;
 use App\Models\PaperType;
 use App\Models\Party;
@@ -105,6 +106,62 @@ class TruckRentLabourTest extends TestCase
         ])->assertSessionHasNoErrors();
         $this->assertSame(0, RimLoading::query()->count());
         $this->assertNull($receipt->cashOutExpense()->first());
+    }
+
+    /**
+     * @param  array<string, mixed>  $extra
+     */
+    private function issue(User $by, array $extra = []): PaperIssue
+    {
+        $receipt = $this->receive($by);
+        $this->actingAs($by)->post(route('paper-issues.store'), [
+            'issued_on' => today()->toDateString(), 'kind' => 'outsource', 'party_id' => $receipt->party_id, 'paper_type_id' => $receipt->paper_type_id,
+            'issued_to' => 'Al-Noor Press', 'quantity' => 200,
+        ] + $extra)->assertSessionHasNoErrors();
+
+        return PaperIssue::query()->latest('id')->first();
+    }
+
+    public function test_paper_issued_can_carry_rent_and_labour_to_the_khata(): void
+    {
+        $owner = User::factory()->owner()->create();
+        $this->actingAs($owner)->get(route('paper-issues.create'))->assertOk()
+            ->assertSee('Rent (truck), Rs')->assertSee('Truck bill (rent + labour)')->assertSee('Paid by manager')->assertSee('Add to Younus ka khata');
+
+        $issue = $this->issue($owner, ['truck_rent' => 5000, 'labour_rate' => 4, 'costs_paid_by' => 'khata']);
+
+        $this->assertSame(5000, $issue->rentLine()->amount);
+        $labour = $issue->labourLine();
+        $this->assertSame(RimMove::ToOutside, $labour->kind);
+        $this->assertSame(800, $labour->amount, '200 rims × Rs 4');
+        $this->assertNull($issue->cashOutExpense()->first());
+        $this->actingAs($owner)->get(route('paper.index', ['tab' => 'issues']))->assertOk()->assertSee('Rs 5,800');
+
+        // Taking the issue off the list takes its unpaid lines out of the khata.
+        $issue->delete();
+        $this->assertSame(0, RimLoading::query()->count());
+    }
+
+    public function test_paper_issued_paid_by_manager_comes_off_his_cash(): void
+    {
+        $owner = User::factory()->owner()->create();
+        $manager = User::factory()->create();
+        CashFloat::factory()->create(['user_id' => $manager->id, 'amount' => 100000]);
+        $issue = $this->issue($owner, ['truck_rent' => 5000, 'labour_rate' => 4, 'costs_paid_by' => 'manager']);
+
+        $this->assertSame(0, RimLoading::query()->count());
+        $expense = $issue->cashOutExpense()->sole();
+        $this->assertSame([5800, $manager->id], [$expense->amount, $expense->user_id]);
+    }
+
+    public function test_paper_for_our_own_press_needs_no_rent_or_labour(): void
+    {
+        $owner = User::factory()->owner()->create();
+        $issue = $this->issue($owner, ['kind' => 'in_house', 'issued_to' => 'Machine 1']);
+
+        $this->assertNull($issue->truck_rent);
+        $this->assertSame(0, RimLoading::query()->count());
+        $this->assertNull($issue->cashOutExpense()->first());
     }
 
     public function test_a_truck_with_a_paid_rent_cannot_be_deleted(): void

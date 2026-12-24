@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\PaperIssueKind;
+use App\Enums\RimMove;
 use App\Http\Requests\StorePaperIssueRequest;
 use App\Models\Book;
 use App\Models\BookFormat;
@@ -33,6 +34,7 @@ class PaperIssueController extends Controller
             'employees' => Employee::query()->active()->orderBy('name')->get(),
             'books' => Book::query()->active()->whereHas('formats')->with('formats')->orderBy('name')->get(),
             'defaultWastage' => (float) Setting::get(Setting::DefaultWastagePercent, 3),
+            'lastLabourRate' => PaperIssue::query()->whereNotNull('labour_rate')->latest('id')->value('labour_rate'),
         ]);
     }
 
@@ -57,12 +59,16 @@ class PaperIssueController extends Controller
 
         [$coverTypeId, $lenderId] = filled($data['shortage_stock'] ?? null) ? $request->shortageStock() : [null, null];
         unset($data['shortage_stock']);
+        // The truck's rent and labour go on this entry only, not on the one covering a shortage.
+        $costs = collect($data)->only(['truck_rent', 'labour_rate', 'costs_paid_by'])->all();
+        $data = collect($data)->except(['truck_rent', 'labour_rate', 'costs_paid_by'])->all();
         $available = $stock->available((int) $data['paper_type_id'], (int) $data['party_id']);
         $short = $lenderId ? max(0, (int) $data['quantity'] - $available) : 0;
 
-        $issue = DB::transaction(function () use ($data, $request, $short, $available, $lenderId, $coverTypeId): PaperIssue {
+        $issue = DB::transaction(function () use ($data, $costs, $request, $short, $available, $lenderId, $coverTypeId): PaperIssue {
             $issue = PaperIssue::create([
                 ...$data,
+                ...$costs,
                 'quantity' => $short > 0 ? $available : $data['quantity'],
                 'wastage_percent' => $data['wastage_percent'] ?? 0,
                 'created_by' => $request->user()->id,
@@ -85,6 +91,21 @@ class PaperIssueController extends Controller
                     'paper_issue_id' => $issue->id, 'cover_issue_id' => $cover->id, 'created_by' => $request->user()->id,
                 ]);
             }
+
+            // Now that any shortage is known, the labour covers every rim that went.
+            $issue->syncCashOut();
+            $issue->loadMissing(['party', 'paperType']);
+            $issue->syncTruckKhata(
+                trim(__('Paper issued').' · '.$issue->issued_to.' · '.$issue->party?->name.($issue->reference ? ' · '.$issue->reference : '')),
+                $issue->issued_on->toDateString(),
+                match ($issue->kind) {
+                    PaperIssueKind::InHouse => RimMove::ToPress,
+                    PaperIssueKind::Outsource => RimMove::ToOutside,
+                    default => RimMove::Other,
+                },
+                $request->user()->id,
+                $issue->kind === PaperIssueKind::Return ? 'Labour (paper returned)' : null,
+            );
 
             return $issue;
         });

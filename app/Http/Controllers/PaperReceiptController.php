@@ -107,33 +107,14 @@ class PaperReceiptController extends Controller
      */
     private function syncKhata(PaperReceipt $receipt, Request $request): void
     {
+        // A slip made from a khata line is that line's rims; it has no rent or labour of its own.
+        if ($receipt->isFromKhata()) {
+            return;
+        }
         $receipt->loadMissing(['party', 'paperType']);
         $details = trim(__('Slip :no', ['no' => $receipt->slip_no]).' · '.$receipt->party?->name.($receipt->truck_no ? ' · '.$receipt->truck_no : ''));
         $on = $receipt->received_at->toDateString();
-        $toKhata = $receipt->costs_paid_by === PaperReceipt::PaidByKhata;
-
-        $lines = [
-            [$receipt->rentLine(), $toKhata && $receipt->truck_rent > 0, [
-                'kind' => RimMove::Other, 'work_type' => PaperReceipt::TruckRent, 'rims' => 1, 'unit' => 'truck',
-                'rate_per_rim' => (int) $receipt->truck_rent, 'amount' => (int) $receipt->truck_rent,
-            ]],
-            [$receipt->labourLine(), $toKhata && $receipt->labourAmount() > 0, [
-                'kind' => RimMove::IntoGodown, 'work_type' => null, 'rims' => $receipt->quantity, 'unit' => 'rims',
-                'rate_per_rim' => (float) $receipt->labour_rate, 'amount' => $receipt->labourAmount(),
-            ]],
-        ];
-        foreach ($lines as [$line, $wanted, $fields]) {
-            if ($line?->isPaid()) {
-                continue;
-            }
-            if (! $wanted) {
-                $line?->delete();
-
-                continue;
-            }
-            $fields += ['details' => $details, 'loaded_on' => $on, 'loaded_by' => 'Younus'];
-            $line ? $line->update($fields) : $receipt->rimLoadings()->create($fields + ['created_by' => $request->user()->id]);
-        }
+        $receipt->syncTruckKhata($details, $on, RimMove::IntoGodown, $request->user()->id);
     }
 
     /**

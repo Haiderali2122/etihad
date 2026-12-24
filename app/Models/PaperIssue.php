@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Enums\ApprovalStatus;
 use App\Enums\PaperIssueKind;
+use App\Models\Concerns\HasTruckCosts;
+use App\Models\Concerns\RecordsCashOut;
 use App\Models\Concerns\RecordsDeletion;
 use App\Models\Concerns\RequiresApproval;
 use Database\Factories\PaperIssueFactory;
@@ -19,11 +21,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * An in-house issue can be closed at the end of the shift with the rims that came back, which return to stock.
  * Paper issued by an approved work order is approved with it.
  */
-#[Fillable(['issued_on', 'kind', 'party_id', 'paper_type_id', 'quantity', 'reference', 'book_format_id', 'book_name', 'copies', 'issued_to', 'employee_id', 'machine_id', 'wastage_percent', 'note', 'created_by'])]
+#[Fillable(['issued_on', 'kind', 'party_id', 'paper_type_id', 'quantity', 'reference', 'book_format_id', 'book_name', 'copies', 'issued_to', 'employee_id', 'machine_id', 'wastage_percent', 'truck_rent', 'labour_rate', 'costs_paid_by', 'note', 'created_by'])]
 class PaperIssue extends Model
 {
     /** @use HasFactory<PaperIssueFactory> */
-    use HasFactory, RecordsDeletion, RequiresApproval;
+    use HasFactory, HasTruckCosts, RecordsCashOut, RecordsDeletion, RequiresApproval;
 
     protected function casts(): array
     {
@@ -35,7 +37,49 @@ class PaperIssue extends Model
             'settled_at' => 'datetime',
             'copies' => 'integer',
             'wastage_percent' => 'decimal:2',
+            'truck_rent' => 'integer',
+            'labour_rate' => 'decimal:2',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // Paper taken off the list takes its unpaid rent and labour out of Younus ka khata too.
+        static::deleting(fn (self $issue) => $issue->rimLoadings()->whereNull('paid_on')->get()->each->delete());
+    }
+
+    /**
+     * Labour is paid on every rim that went, also those a shortage took from another party's paper.
+     */
+    public function labourRims(): float
+    {
+        return (float) $this->quantity + (float) PaperLoan::query()->where('paper_issue_id', $this->id)->sum('rims');
+    }
+
+    /**
+     * Paid by the manager: the rent and labour come off his cash.
+     */
+    public function cashOut(): ?array
+    {
+        return $this->truckCashOut($this->issued_on, trim('Truck rent and labour, paper issued to '.$this->issued_to.', '.number_format($this->labourRims()).' rims'), $this->issued_to);
+    }
+
+    public function cashOutUrl(): string
+    {
+        return route('paper.index', ['tab' => 'issues']);
+    }
+
+    public function cashOutSource(): string
+    {
+        return __('Truck rent and labour');
+    }
+
+    /**
+     * Comes off the manager's cash, whoever enters it.
+     */
+    protected function cashOutPayer(): ?int
+    {
+        return $this->managerWithCash();
     }
 
     /**
@@ -146,6 +190,9 @@ class PaperIssue extends Model
     public function deletionBlocker(): ?string
     {
         $order = WorkOrder::query()->where('paper_issue_id', $this->id)->value('number');
+        if (! $order && $this->truckCostsPaidInKhata()) {
+            return __('Its rent or labour is already paid in Younus ka khata.');
+        }
 
         return $order ? __('This paper was issued for work order :no; change or delete that order instead.', ['no' => $order]) : null;
     }

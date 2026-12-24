@@ -3,7 +3,7 @@
 namespace App\Models;
 
 use App\Enums\ApprovalStatus;
-use App\Enums\RimMove;
+use App\Models\Concerns\HasTruckCosts;
 use App\Models\Concerns\RecordsCashOut;
 use App\Models\Concerns\RecordsDeletion;
 use App\Models\Concerns\RequiresApproval;
@@ -13,7 +13,6 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * One truck of paper unloaded at the godown, recorded from the numbered receipt slip.
@@ -22,7 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class PaperReceipt extends Model
 {
     /** @use HasFactory<PaperReceiptFactory> */
-    use HasFactory, RecordsCashOut, RecordsDeletion, RequiresApproval;
+    use HasFactory, HasTruckCosts, RecordsCashOut, RecordsDeletion, RequiresApproval;
 
     protected function casts(): array
     {
@@ -33,14 +32,6 @@ class PaperReceipt extends Model
             'labour_rate' => 'decimal:2',
         ];
     }
-
-    public const TruckRent = 'Truck rent';
-
-    /** The truck's rent and labour are paid by the manager off his cash. */
-    public const PaidByManager = 'manager';
-
-    /** The truck's rent and labour are bills in Younus ka khata. */
-    public const PaidByKhata = 'khata';
 
     protected static function booted(): void
     {
@@ -61,55 +52,11 @@ class PaperReceipt extends Model
     }
 
     /**
-     * Lines in Younus ka khata for this truck: its rent and the labour for its rims.
-     *
-     * @return HasMany<RimLoading, $this>
-     */
-    public function rimLoadings(): HasMany
-    {
-        return $this->hasMany(RimLoading::class);
-    }
-
-    public function rentLine(): ?RimLoading
-    {
-        return $this->rimLoadings()->where('kind', RimMove::Other)->where('work_type', self::TruckRent)->first();
-    }
-
-    public function labourLine(): ?RimLoading
-    {
-        return $this->rimLoadings()->where('kind', RimMove::IntoGodown)->first();
-    }
-
-    public function labourAmount(): int
-    {
-        return $this->labour_rate === null ? 0 : RimLoading::price((float) $this->quantity, (float) $this->labour_rate);
-    }
-
-    /**
-     * The truck's whole bill: its rent and the labour for its rims.
-     */
-    public function truckCosts(): int
-    {
-        return (int) $this->truck_rent + $this->labourAmount();
-    }
-
-    /**
      * Paid by the manager: the rent and labour come off his cash, less anything already paid in the khata.
      */
     public function cashOut(): ?array
     {
-        if ($this->costs_paid_by !== self::PaidByManager || $this->isFromKhata()) {
-            return null;
-        }
-        $paidInKhata = (int) $this->rimLoadings()->whereNotNull('paid_on')->sum('amount');
-
-        return [
-            'amount' => max(0, $this->truckCosts() - $paidInKhata),
-            'date' => $this->received_at,
-            'paid_to' => (string) ($this->truck_no ?: __('Truck')),
-            'reason' => trim('Truck rent and labour, slip '.$this->slip_no.($this->truck_no ? ', '.$this->truck_no : '')),
-            'head' => 'Truck rent and labour',
-        ];
+        return $this->isFromKhata() ? null : $this->truckCashOut($this->received_at, trim('Truck rent and labour, slip '.$this->slip_no.($this->truck_no ? ', '.$this->truck_no : '')), $this->truck_no);
     }
 
     public function cashOutUrl(): string

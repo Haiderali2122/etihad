@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * press, outside press → back) or the outside printing charge he takes to the press. Amount = rims × rate per rim.
  * Once paid it shows in Cash-out.
  */
-#[Fillable(['work_order_id', 'paper_receipt_id', 'kind', 'work_type', 'details', 'loaded_on', 'rims', 'unit', 'rate_per_rim', 'amount', 'loaded_by', 'paid_on', 'note', 'created_by'])]
+#[Fillable(['work_order_id', 'paper_receipt_id', 'paper_issue_id', 'kind', 'work_type', 'details', 'loaded_on', 'rims', 'unit', 'rate_per_rim', 'amount', 'loaded_by', 'paid_on', 'note', 'created_by'])]
 class RimLoading extends Model
 {
     /** @use HasFactory<RimLoadingFactory> */
@@ -78,6 +78,16 @@ class RimLoading extends Model
     public function paperReceipt(): BelongsTo
     {
         return $this->belongsTo(PaperReceipt::class);
+    }
+
+    /**
+     * Paper issued whose rent or labour this line is.
+     *
+     * @return BelongsTo<PaperIssue, $this>
+     */
+    public function paperIssue(): BelongsTo
+    {
+        return $this->belongsTo(PaperIssue::class);
     }
 
     /**

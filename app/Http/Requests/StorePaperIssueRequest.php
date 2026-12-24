@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Enums\PaperIssueKind;
+use App\Models\PaperIssue;
 use App\Support\PaperStock;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -41,6 +42,10 @@ class StorePaperIssueRequest extends FormRequest
             'machine_id' => ['nullable', 'exists:machines,id'],
             'wastage_percent' => ['nullable', 'numeric', 'min:0', 'max:50'],
             'note' => ['nullable', 'string', 'max:255'],
+            // Optional: paper for our own press often has no rent or labour.
+            'truck_rent' => ['nullable', 'integer', 'min:0', 'max:10000000'],
+            'labour_rate' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            'costs_paid_by' => ['nullable', Rule::in([PaperIssue::PaidByManager, PaperIssue::PaidByKhata])],
             // "paper type id-party id" of the stock the shortage is taken from.
             'shortage_stock' => ['nullable', 'regex:/^\d+-\d+$/'],
         ];
