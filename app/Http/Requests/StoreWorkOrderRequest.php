@@ -66,8 +66,21 @@ class StoreWorkOrderRequest extends FormRequest
                 $stock = app(PaperStock::class);
                 $needed = $this->rimsNeeded();
                 $available = $stock->available($this->integer('paper_type_id'), $this->integer('party_id'));
+                // Editing: the order's own rims count as in stock for it, as they go back if it changes.
+                $order = $this->route('work_order');
+                if ($order instanceof WorkOrder && $order->paperIssue
+                    && $order->paper_type_id === $this->integer('paper_type_id') && $order->party_id === $this->integer('party_id')) {
+                    $available += (int) $order->paperIssue->quantity;
+                }
                 $short = $needed - $available;
                 if ($short <= 0) {
+                    return;
+                }
+                if ($order instanceof WorkOrder) {
+                    $validator->errors()->add('paper_type_id', __('This order needs :need rims but only :n are in stock for this paper and party.', [
+                        'need' => number_format($needed), 'n' => number_format($available),
+                    ]));
+
                     return;
                 }
 

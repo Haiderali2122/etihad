@@ -42,6 +42,22 @@ enum WorkOrderStage: string
     }
 
     /**
+     * The stage an order goes back to, or null when it cannot go further back: printing is the first stage
+     * once the paper is issued.
+     */
+    public function previous(): ?self
+    {
+        return match ($this) {
+            self::Waiting, self::Printing => null,
+            self::ToFolding => self::Printing,
+            self::Folding => self::ToFolding,
+            self::Binding => self::Folding,
+            self::Ready => self::Binding,
+            self::Dispatched => self::Ready,
+        };
+    }
+
+    /**
      * The stage an order moves to next, or null once dispatched.
      */
     public function next(): ?self

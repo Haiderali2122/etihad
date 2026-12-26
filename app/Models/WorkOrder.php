@@ -237,6 +237,50 @@ class WorkOrder extends Model
     }
 
     /**
+     * Every order still in progress can be corrected; a dispatched or sent-back one cannot.
+     */
+    public function canBeEdited(): bool
+    {
+        return $this->stage !== WorkOrderStage::Dispatched && $this->status !== ApprovalStatus::Rejected;
+    }
+
+    /**
+     * Why the order cannot go back a stage, or null when it can.
+     */
+    public function backBlocker(): ?string
+    {
+        return match (true) {
+            ! $this->paper_issue_id || $this->stage->previous() === null => __('This order is at its first stage.'),
+            $this->stage === WorkOrderStage::Dispatched && $this->copiesLeftToLoad() === 0 => __('Every copy is loaded. Delete a load from the dispatch list to open the order again.'),
+            default => null,
+        };
+    }
+
+    /**
+     * What stays recorded when the order goes back a stage. Nothing is deleted; the work is kept and the order
+     * moves on again from there.
+     *
+     * @return list<string>
+     */
+    public function backKeeps(): array
+    {
+        $jobs = fn (ContractorJobKind $kind) => $this->contractorJobs()->with('contractor')->where('kind', $kind)->get()
+            ->map(fn (ContractorJob $job) => __(':work job of :name (Rs :n) stays recorded.', ['work' => $kind->label(), 'name' => $job->contractor?->name, 'n' => number_format($job->amount)]))->all();
+
+        return match ($this->stage) {
+            WorkOrderStage::ToFolding => $this->mode === PrintMode::InHouse
+                ? array_values(array_filter([$this->printed_copies ? __(':n printed copies stay recorded; press Printing done again to move on.', ['n' => number_format($this->printed_copies)]) : null]))
+                : $this->outsideReceipts()->get()->map(fn (OutsidePrintReceipt $r) => __(':n printed copies received on :date stay recorded.', ['n' => number_format($r->printed_copies), 'date' => $r->received_on->format('j M Y')]))->all(),
+            WorkOrderStage::Folding => $this->rimLoadings()->whereIn('kind', [RimMove::ToFolding, RimMove::FromOutside])->get()
+                ->map(fn (RimLoading $l) => __('Younus ka khata: :work, :rims rims, Rs :n stays in the khata.', ['work' => $l->workLabel(), 'rims' => InventoryItem::qty($l->rims), 'n' => number_format($l->amount)]))->all(),
+            WorkOrderStage::Binding => $jobs(ContractorJobKind::Folding),
+            WorkOrderStage::Ready => $jobs(ContractorJobKind::Binding),
+            WorkOrderStage::Dispatched => [__(':n copies already loaded stay on the dispatch list.', ['n' => number_format((int) $this->dispatches()->sum('copies'))])],
+            default => [],
+        };
+    }
+
+    /**
      * @return BelongsTo<BookFormat, $this>
      */
     public function bookFormat(): BelongsTo

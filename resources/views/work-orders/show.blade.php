@@ -14,6 +14,8 @@
     $canMove = $order->paper_issue_id && $next && in_array($order->stage, [WorkOrderStage::ToFolding, WorkOrderStage::Folding, WorkOrderStage::Binding], true)
         || ($order->stage === WorkOrderStage::Printing && $outside && $order->paper_issue_id);
     $jobsOf = fn (ContractorJobKind $k) => $order->contractorJobs->where('kind', $k)->values();
+    $previous = $order->paper_issue_id ? $order->stage->previous() : null;
+    $backBlocker = $previous ? $order->backBlocker() : null;
 @endphp
 <x-layouts.app :title="$order->number">
     <x-page-head :title="$order->number.' · '.$order->bookName()" :subtitle="__(':copies copies · :forms forms · :where', ['copies' => number_format($order->copies), 'forms' => \App\Models\InventoryItem::qty($order->forms, 3), 'where' => $order->printedAt()])">
@@ -21,6 +23,7 @@
             <x-badge :tone="$order->status->value === 'rejected' ? 'bad' : $order->stage->tone()">{{ $order->status->value === 'rejected' ? __('Sent back') : $order->stage->label() }}</x-badge>
             <a class="btn" href="{{ route('work-orders.index') }}">{{ __('Back') }}</a>
             @can('orders.manage')
+                @if ($order->canBeEdited())<a class="btn" href="{{ route('work-orders.edit', $order) }}"><x-icon name="edit" />{{ __('Edit') }}</a>@endif
                 @if ($order->canBeDeleted())
                     <x-delete-button :action="route('work-orders.destroy', $order)" :confirm="__('Delete :n? Its :r rims go back into stock.', ['n' => $order->number, 'r' => number_format($order->rims_needed)])" :label="__('Delete')" />
                 @endif
@@ -44,9 +47,14 @@
     <div class="card">
         <div class="card-h"><div><h3>{{ __('Now: :stage', ['stage' => $order->stage->label()]) }}</h3>@if ($blocker)<div class="sub">{{ $blocker }}</div>@endif</div>
             @can('orders.manage')
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                @if ($previous)
+                    <button class="btn" type="button" @disabled($backBlocker) @if ($backBlocker) title="{{ $backBlocker }}" @endif onclick="document.getElementById('backScrim').hidden = false"><x-icon name="back" />{{ __('Move back to :stage', ['stage' => $previous->label()]) }}</button>
+                @endif
                 @if ($canMove)
                     <form method="POST" action="{{ route('work-orders.advance', $order) }}">@csrf @method('PATCH')<button class="btn primary" type="submit" @disabled($blocker)><x-icon name="chev" />{{ __('Move to :stage', ['stage' => $next->label()]) }}</button></form>
                 @endif
+                </div>
             @endcan
         </div>
         <div class="card-b">
@@ -236,4 +244,23 @@
             });
         </script>
     @endpush
+    @can('orders.manage')
+        @if ($previous && ! $backBlocker)
+            {{-- Going back keeps everything recorded; the popup says what stays. --}}
+            <div class="scrim" id="backScrim" hidden>
+                <form method="POST" action="{{ route('work-orders.back', $order) }}" class="modal" role="dialog" aria-modal="true" aria-labelledby="backTitle" style="width:min(520px,100%)">
+                    @csrf @method('PATCH')
+                    <div class="modal-h"><div><h2 id="backTitle">{{ __('Move :n back to :stage?', ['n' => $order->number, 'stage' => $previous->label()]) }}</h2><p>{{ __('Nothing recorded is deleted. The order moves on again from :stage when you are ready.', ['stage' => $previous->label()]) }}</p></div></div>
+                    @php $keeps = $order->backKeeps(); @endphp
+                    @if ($keeps)
+                        <div class="modal-b"><ul style="margin:0;padding-inline-start:20px;display:grid;gap:8px">@foreach ($keeps as $keep)<li>{{ $keep }}</li>@endforeach</ul></div>
+                    @endif
+                    <div class="modal-f">
+                        <button type="button" class="btn" onclick="document.getElementById('backScrim').hidden = true">{{ __('Cancel') }}</button>
+                        <button type="submit" class="btn primary"><x-icon name="back" />{{ __('Yes, move back') }}</button>
+                    </div>
+                </form>
+            </div>
+        @endif
+    @endcan
 </x-layouts.app>

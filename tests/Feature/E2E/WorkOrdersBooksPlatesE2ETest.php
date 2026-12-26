@@ -413,13 +413,14 @@ class WorkOrdersBooksPlatesE2ETest extends TestCase
         $this->assertModelExists($printed);
     }
 
-    public function test_there_is_no_way_to_edit_an_order_after_it_is_saved(): void
+    public function test_an_order_in_progress_is_edited_only_after_confirming_what_else_changes(): void
     {
         $this->actingAs($this->owner)->post(route('work-orders.store'), $this->order())->assertSessionHasNoErrors();
         $order = WorkOrder::query()->sole();
 
-        $this->get('/work-orders/'.$order->id.'/edit')->assertNotFound();
-        $this->put(route('work-orders.show', $order), $this->order(['copies' => 1]))->assertStatus(405);
+        $this->get(route('work-orders.edit', $order))->assertOk();
+        // Fewer copies means fewer rims issued: asked first, nothing changes until confirmed.
+        $this->put(route('work-orders.update', $order), $this->order(['copies' => 1]))->assertSessionHas('editChanges');
         $this->assertSame(18000, $order->refresh()->copies);
         $this->assertSame(629, $this->stock());
     }

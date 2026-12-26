@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\ApprovalStatus;
+use App\Enums\PaperIssueKind;
 use App\Enums\PartyKind;
 use App\Enums\PrintMode;
 use App\Enums\RimMove;
@@ -11,11 +12,13 @@ use App\Http\Requests\StoreWorkOrderRequest;
 use App\Models\Book;
 use App\Models\BookFormat;
 use App\Models\Godown;
+use App\Models\InventoryItem;
 use App\Models\Machine;
 use App\Models\OutsidePrintReceipt;
 use App\Models\PaperIssue;
 use App\Models\PaperLoan;
 use App\Models\PaperReceipt;
+use App\Models\PaperType;
 use App\Models\Party;
 use App\Models\RimLoading;
 use App\Models\Setting;
@@ -90,6 +93,177 @@ class WorkOrderController extends Controller
         }
 
         return redirect()->route('work-orders.show', $order)->with('status', $message);
+    }
+
+    /**
+     * The order's form, filled in, to correct it.
+     */
+    public function edit(WorkOrder $workOrder, PaperStock $stock): View
+    {
+        abort_unless($workOrder->canBeEdited(), 409, __('A dispatched order cannot be changed.'));
+        $issued = (int) ($workOrder->paperIssue?->quantity ?? 0);
+
+        return view('work-orders.create', [
+            'order' => $workOrder,
+            'number' => $workOrder->number,
+            'books' => Book::query()->where(fn ($q) => $q->active()->orWhereHas('formats', fn ($f) => $f->whereKey($workOrder->book_format_id)))
+                ->whereHas('formats')->with('formats')->orderBy('name')->get(),
+            // The order's own rims count as in stock for it: they go back if it takes fewer or other paper.
+            'balances' => $stock->balances()->map(fn (array $row) => $row['paper_type']->id === $workOrder->paper_type_id && $row['party']->id === $workOrder->party_id
+                ? ['balance' => $row['balance'] + $issued] + $row : $row)
+                ->filter(fn (array $row) => $row['balance'] > 0 || ($row['paper_type']->id === $workOrder->paper_type_id && $row['party']->id === $workOrder->party_id))->values(),
+            'covers' => collect(),
+            'machines' => Machine::query()->where('type', 'printing')->orderBy('code')->get(),
+            'presses' => Party::query()->where('kind', PartyKind::Press)->where(fn ($q) => $q->where('is_active', true)->orWhereKey($workOrder->press_id))->orderBy('name')->get(),
+            'buyers' => Party::query()->where('kind', PartyKind::Buyer)->where(fn ($q) => $q->where('is_active', true)->orWhereKey($workOrder->buyer_id))->orderBy('name')->get(),
+            'defaultWastage' => (float) $workOrder->wastage_percent,
+            'formatId' => $workOrder->book_format_id,
+        ]);
+    }
+
+    /**
+     * Save a corrected order. What else it changes (paper issued from stock, its press or machine, Younus's
+     * printing lines) is listed first; the manager confirms, then the order and those records change together.
+     */
+    public function update(StoreWorkOrderRequest $request, WorkOrder $workOrder): RedirectResponse
+    {
+        abort_unless($workOrder->canBeEdited(), 409, __('A dispatched order cannot be changed.'));
+        $data = collect($request->validated())->except('shortage_stock')->all();
+        $format = BookFormat::query()->findOrFail($data['book_format_id']);
+        $isOutsource = $data['mode'] === PrintMode::Outsource->value;
+        $new = array_merge($data, [
+            'forms' => $format->forms,
+            'rims_needed' => $request->rimsNeeded(),
+            'machine_id' => $isOutsource ? null : $data['machine_id'],
+            'press_id' => $isOutsource ? $data['press_id'] : null,
+            'printing_rate' => $isOutsource ? $data['printing_rate'] : null,
+        ]);
+
+        [$blocks, $changes] = $this->editEffects($workOrder, $new);
+        if ($blocks) {
+            return back()->withInput()->withErrors(['order' => $blocks[0]]);
+        }
+        if ($changes && ! $request->boolean('confirmed')) {
+            return back()->withInput()->with('editChanges', $changes);
+        }
+
+        DB::transaction(function () use ($workOrder, $new): void {
+            $workOrder->fill($new)->save();
+            $workOrder->refresh();
+
+            // Its paper issue follows the order: rims, paper and party, book, and where it went.
+            if ($issue = $workOrder->paperIssue) {
+                $issue->forceFill([
+                    'paper_type_id' => $workOrder->paper_type_id, 'party_id' => $workOrder->party_id, 'quantity' => $workOrder->rims_needed,
+                    'kind' => $workOrder->mode === PrintMode::Outsource ? PaperIssueKind::Outsource : PaperIssueKind::InHouse,
+                    'book_format_id' => $workOrder->book_format_id, 'book_name' => $workOrder->bookName(), 'copies' => $workOrder->copies,
+                    'wastage_percent' => $workOrder->wastage_percent, 'issued_to' => $workOrder->printedAt(),
+                    'machine_id' => $workOrder->mode === PrintMode::InHouse ? $workOrder->machine_id : null,
+                ])->save();
+            }
+
+            // Unpaid printing lines in Younus ka khata take the new rate; paid ones stay as they were.
+            if ($workOrder->printing_rate !== null) {
+                $workOrder->rimLoadings()->where('kind', RimMove::Printing)->whereNull('paid_on')->get()
+                    ->each(fn (RimLoading $line) => $line->update([
+                        'rate_per_rim' => $workOrder->printing_rate,
+                        'amount' => RimLoading::price((float) $line->rims, (float) $workOrder->printing_rate),
+                    ]));
+            }
+        });
+
+        return redirect()->route('work-orders.show', $workOrder)->with('status', __(':number saved.', ['number' => $workOrder->number]));
+    }
+
+    /**
+     * What editing the order would do to the records linked to it: changes that cannot be made, and the changes
+     * to confirm.
+     *
+     * @param  array<string, mixed>  $new
+     * @return array{0: list<string>, 1: list<string>}
+     */
+    private function editEffects(WorkOrder $order, array $new): array
+    {
+        $blocks = [];
+        $changes = [];
+        $issue = $order->paperIssue;
+        $rims = (int) $new['rims_needed'];
+        $samePile = (int) $new['paper_type_id'] === $order->paper_type_id && (int) $new['party_id'] === $order->party_id;
+        $paperChanges = $rims !== (int) $order->rims_needed || ! $samePile;
+        $modeChanges = $new['mode'] !== $order->mode->value;
+        $loaded = (int) $order->dispatches()->sum('copies');
+        $back = (int) $order->outsideReceipts()->sum('leftover_rims') + (int) ($issue?->returned_quantity ?? 0);
+
+        if ($paperChanges && PaperLoan::query()->where('note', $order->number)->exists()) {
+            $blocks[] = __('This order took rims from another stock to cover a shortage, so its paper and rims cannot be changed here.');
+        }
+        if ($paperChanges && $rims < $back) {
+            $blocks[] = __(':n rims of this order already came back unused, so it cannot need fewer than that.', ['n' => number_format($back)]);
+        }
+        if ((int) $new['copies'] < $loaded) {
+            $blocks[] = __(':n copies are already loaded, so the order cannot be for fewer.', ['n' => number_format($loaded)]);
+        }
+        if ($modeChanges && ($order->rimLoadings()->exists() || $order->outsideReceipts()->exists() || $order->printed_copies)) {
+            $blocks[] = __('Work is already recorded for printing at :where, so in-house or outside cannot be changed.', ['where' => $order->printedAt()]);
+        }
+
+        if ($issue && $paperChanges) {
+            $oldPile = $order->paperType?->code.' — '.$order->party?->name;
+            $newPile = PaperType::query()->whereKey($new['paper_type_id'])->value('code').' — '.Party::query()->whereKey($new['party_id'])->value('name');
+            $changes[] = $samePile
+                ? __('Paper issued from stock (:pile) changes from :old to :new rims; :diff rims :way stock.', [
+                    'pile' => $oldPile, 'old' => number_format($order->rims_needed), 'new' => number_format($rims),
+                    'diff' => number_format(abs($rims - $order->rims_needed)), 'way' => $rims > $order->rims_needed ? __('more come out of') : __('go back into'),
+                ])
+                : __('The :old rims go back into the stock of :from, and :new rims come out of the stock of :to.', [
+                    'old' => number_format($order->rims_needed), 'from' => $oldPile, 'new' => number_format($rims), 'to' => $newPile,
+                ]);
+            $carried = $order->rimLoadings()->whereIn('kind', [RimMove::ToPress, RimMove::ToOutside])->get();
+            if ($carried->isNotEmpty()) {
+                $changes[] = __('Younus ka khata: carrying :rims rims to the press stays as entered; change it in the khata if fewer or more rims went.', ['rims' => InventoryItem::qty($carried->sum('rims'))]);
+            }
+        }
+        $newWhere = $new['mode'] === PrintMode::Outsource->value
+            ? Party::query()->whereKey($new['press_id'])->value('name')
+            : __('Machine :code', ['code' => Machine::query()->whereKey($new['machine_id'])->value('code') ?? '—']);
+        if ($issue && $newWhere !== $order->printedAt()) {
+            $changes[] = __('Paper issue: sent to :old becomes :new.', ['old' => $order->printedAt(), 'new' => $newWhere]);
+        }
+        if ((int) $new['book_format_id'] !== $order->book_format_id && $issue) {
+            $changes[] = __('Paper issue: the book changes to :book.', ['book' => BookFormat::query()->with('book')->find($new['book_format_id'])?->book?->name]);
+        }
+        $printing = $order->rimLoadings()->where('kind', RimMove::Printing)->get();
+        if ($new['printing_rate'] !== null && $printing->isNotEmpty() && (float) $new['printing_rate'] !== (float) $order->printing_rate) {
+            $unpaid = $printing->whereNull('paid_on');
+            if ($unpaid->isNotEmpty()) {
+                $changes[] = __('Younus ka khata: :n unpaid printing line(s) change from Rs :old to Rs :new a rim (Rs :from → Rs :to).', [
+                    'n' => $unpaid->count(), 'old' => InventoryItem::qty($order->printing_rate), 'new' => InventoryItem::qty($new['printing_rate']),
+                    'from' => number_format($unpaid->sum('amount')), 'to' => number_format($unpaid->sum(fn (RimLoading $l) => RimLoading::price((float) $l->rims, (float) $new['printing_rate']))),
+                ]);
+            }
+            if ($printing->whereNotNull('paid_on')->isNotEmpty()) {
+                $changes[] = __('Younus ka khata: :n printing line(s) already paid stay at the old rate.', ['n' => $printing->whereNotNull('paid_on')->count()]);
+            }
+        }
+        if ((int) $new['copies'] !== $order->copies && $order->contractorJobs()->exists()) {
+            $changes[] = __('Contractor jobs keep their own copies and amounts; change them on each job if needed.');
+        }
+
+        return [$blocks, $changes];
+    }
+
+    /**
+     * Take the order back one stage. Nothing recorded is deleted; it moves on again from there.
+     */
+    public function back(WorkOrder $workOrder): RedirectResponse
+    {
+        if ($blocker = $workOrder->backBlocker()) {
+            return back()->withErrors(['stage' => $blocker]);
+        }
+        $previous = $workOrder->stage->previous();
+        $workOrder->forceFill(['stage' => $previous])->save();
+
+        return back()->with('status', __(':number moved back to :stage.', ['number' => $workOrder->number, 'stage' => $previous->label()]));
     }
 
     /**

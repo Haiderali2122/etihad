@@ -94,11 +94,12 @@ Route::middleware('auth')->group(function () {
         ->middlewareFor(['create', 'store', 'edit', 'update', 'destroy'], 'can:books.manage');
 
     // Production chain (Phase 3)
-    Route::resource('work-orders', WorkOrderController::class)->only(['index', 'create', 'store', 'show', 'destroy'])
+    Route::resource('work-orders', WorkOrderController::class)->only(['index', 'create', 'store', 'show', 'edit', 'update', 'destroy'])
         ->middlewareFor(['index', 'show'], 'can:orders.view')
-        ->middlewareFor(['create', 'store', 'destroy'], 'can:orders.manage');
+        ->middlewareFor(['create', 'store', 'edit', 'update', 'destroy'], 'can:orders.manage');
     Route::middleware('can:orders.manage')->group(function () {
         Route::patch('work-orders/{workOrder}/stage', [WorkOrderController::class, 'advance'])->name('work-orders.advance');
+        Route::patch('work-orders/{workOrder}/stage-back', [WorkOrderController::class, 'back'])->name('work-orders.back');
         Route::post('work-orders/{workOrder}/younus-paper', [WorkOrderController::class, 'carryPaper'])->name('work-orders.younus-paper');
         Route::post('work-orders/{workOrder}/outside-receipts', [WorkOrderController::class, 'receiveOutside'])->name('work-orders.outside-receipts.store');
         Route::post('work-orders/{workOrder}/rim-loadings', [RimLoadingController::class, 'store'])->name('rim-loadings.store');
