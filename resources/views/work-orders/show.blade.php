@@ -24,9 +24,9 @@
             <a class="btn" href="{{ route('work-orders.index') }}">{{ __('Back') }}</a>
             @can('orders.manage')
                 @if ($order->canBeEdited())<a class="btn" href="{{ route('work-orders.edit', $order) }}"><x-icon name="edit" />{{ __('Edit') }}</a>@endif
-                @if ($order->canBeDeleted())
-                    <x-delete-button :action="route('work-orders.destroy', $order)" :confirm="__('Delete :n? Its :r rims go back into stock.', ['n' => $order->number, 'r' => number_format($order->rims_needed)])" :label="__('Delete')" />
-                @endif
+                @can('records.delete')
+                    <button class="btn" type="button" style="color:var(--bad)" onclick="document.getElementById('deleteOrderScrim').hidden = false"><x-icon name="x" />{{ __('Delete') }}</button>
+                @endcan
             @endcan
         </x-slot:actions>
     </x-page-head>
@@ -245,6 +245,29 @@
         </script>
     @endpush
     @can('orders.manage')
+        @can('records.delete')
+            {{-- Deleting turns back everything recorded on the order; it is listed first so nothing goes by surprise. --}}
+            <div class="scrim" id="deleteOrderScrim" hidden>
+                <form method="POST" action="{{ route('work-orders.destroy', $order) }}" class="modal" role="dialog" aria-modal="true" aria-labelledby="deleteOrderTitle" style="width:min(560px,100%)">
+                    @csrf @method('DELETE')
+                    <div class="modal-h"><div><h2 id="deleteOrderTitle">{{ __('Delete :n?', ['n' => $order->number]) }}</h2><p>{{ __('This cannot be undone. Deleting the order also turns back:') }}</p></div></div>
+                    <div class="modal-b">
+                        @php $impacts = $order->deleteImpacts(); @endphp
+                        @if ($impacts)
+                            <ul style="margin:0 0 14px;padding-inline-start:20px;display:grid;gap:8px">@foreach ($impacts as $impact)<li>{{ $impact }}</li>@endforeach</ul>
+                        @else
+                            <p class="meta" style="margin:0 0 14px">{{ __('Nothing else is recorded on this order.') }}</p>
+                        @endif
+                        <label for="deleteOrderNote" style="display:block;font-weight:600;margin-bottom:6px">{{ __('Reason for deleting (optional)') }}</label>
+                        <textarea id="deleteOrderNote" name="delete_note" rows="2" maxlength="255" style="width:100%" placeholder="{{ __('Why is this being deleted?') }}"></textarea>
+                    </div>
+                    <div class="modal-f">
+                        <button type="button" class="btn" onclick="document.getElementById('deleteOrderScrim').hidden = true">{{ __('Cancel') }}</button>
+                        <button type="submit" class="btn" style="background:var(--bad);border-color:var(--bad);color:#fff"><x-icon name="x" />{{ __('Yes, delete and turn these back') }}</button>
+                    </div>
+                </form>
+            </div>
+        @endcan
         @if ($previous && ! $backBlocker)
             {{-- Going back keeps everything recorded; the popup says what stays. --}}
             <div class="scrim" id="backScrim" hidden>

@@ -124,6 +124,21 @@ class AuditLog extends Model
         return $this->subject_type === (new Employee)->getMorphClass();
     }
 
+    public function isWorkOrder(): bool
+    {
+        return $this->subject_type === (new WorkOrder)->getMorphClass();
+    }
+
+    /**
+     * The work order's number, kept in the entry so it shows even after the order is deleted.
+     */
+    public function orderNumber(): string
+    {
+        $diff = $this->diff ?? [];
+
+        return (string) ($diff['number'][1] ?? $diff['number'][0] ?? WorkOrder::query()->whereKey($this->subject_id)->value('number') ?? '#'.$this->subject_id);
+    }
+
     public function isPayrollLine(): bool
     {
         return $this->subject_type === (new PayrollLine)->getMorphClass();
@@ -170,7 +185,7 @@ class AuditLog extends Model
     /**
      * The changes, ready to show.
      *
-     * @return list<array{label: string, old: string, new: string, money: bool}>
+     * @return list<array{label: string, old: string, new: string, money: bool, list: bool}>
      */
     public function lines(): array
     {
@@ -181,6 +196,7 @@ class AuditLog extends Model
                 'old' => static::show($field, $old),
                 'new' => static::show($field, $new),
                 'money' => in_array($field, static::MoneyFields, true),
+                'list' => $field === 'turned_back',
             ];
         }
 
@@ -229,6 +245,22 @@ class AuditLog extends Model
             'is_active' => __('Active'),
             'joined_on' => __('Joined on'),
             'left_on' => __('Left on'),
+            'number' => __('Order no.'),
+            'ordered_on' => __('Order date'),
+            'book' => __('Book'),
+            'copies' => __('Copies'),
+            'forms' => __('Forms'),
+            'wastage_percent' => __('Wastage'),
+            'rims_needed' => __('Rims'),
+            'paper' => __('Paper'),
+            'party' => __('Party'),
+            'mode' => __('Printing'),
+            'printed_at' => __('Printed at'),
+            'printing_rate' => __('Printing rate'),
+            'buyer' => __('Buyer'),
+            'due_on' => __('Due on'),
+            'stage' => __('Stage'),
+            'turned_back' => __('Turned back by the delete'),
             default => __(ucfirst(str_replace('_', ' ', $field))),
         };
     }

@@ -407,10 +407,11 @@ class WorkOrdersBooksPlatesE2ETest extends TestCase
         $this->assertNull(PlateJob::query()->sole()->work_order_id);
         $this->assertSame($before + $mistake->rims_needed, $this->stock());
 
-        // Once printing is recorded it stays.
+        // Printed too: it can go, and its rims come back as well.
         $printed->forceFill(['printed_copies' => 18000])->save();
-        $this->actingAs($this->owner)->delete(route('work-orders.destroy', $printed), ['delete_note' => 'Test'])->assertStatus(409);
-        $this->assertModelExists($printed);
+        $this->actingAs($this->owner)->delete(route('work-orders.destroy', $printed), ['delete_note' => 'Test'])->assertRedirect(route('work-orders.index'));
+        $this->assertModelMissing($printed);
+        $this->assertSame($before + $mistake->rims_needed + $printed->rims_needed, $this->stock());
     }
 
     public function test_an_order_in_progress_is_edited_only_after_confirming_what_else_changes(): void

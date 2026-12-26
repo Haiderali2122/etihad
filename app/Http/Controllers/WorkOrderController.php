@@ -15,7 +15,6 @@ use App\Models\Godown;
 use App\Models\InventoryItem;
 use App\Models\Machine;
 use App\Models\OutsidePrintReceipt;
-use App\Models\PaperIssue;
 use App\Models\PaperLoan;
 use App\Models\PaperReceipt;
 use App\Models\PaperType;
@@ -148,6 +147,7 @@ class WorkOrderController extends Controller
         }
 
         DB::transaction(function () use ($workOrder, $new): void {
+            $before = $workOrder->auditValues();
             $workOrder->fill($new)->save();
             $workOrder->refresh();
 
@@ -170,6 +170,8 @@ class WorkOrderController extends Controller
                         'amount' => RimLoading::price((float) $line->rims, (float) $workOrder->printing_rate),
                     ]));
             }
+
+            $workOrder->auditChange($before);
         });
 
         return redirect()->route('work-orders.show', $workOrder)->with('status', __(':number saved.', ['number' => $workOrder->number]));
@@ -261,7 +263,9 @@ class WorkOrderController extends Controller
             return back()->withErrors(['stage' => $blocker]);
         }
         $previous = $workOrder->stage->previous();
+        $before = $workOrder->auditValues();
         $workOrder->forceFill(['stage' => $previous])->save();
+        $workOrder->auditChange($before);
 
         return back()->with('status', __(':number moved back to :stage.', ['number' => $workOrder->number, 'stage' => $previous->label()]));
     }
@@ -381,19 +385,15 @@ class WorkOrderController extends Controller
     }
 
     /**
-     * Only an order still waiting for approval can be deleted; nothing has left the godown yet.
+     * Any order can be deleted. The popup on its page lists what goes back first; the order and what it turned back
+     * go to the audit log, and each removed record to the deletion log.
      */
     public function destroy(WorkOrder $workOrder): RedirectResponse
     {
-        abort_unless($workOrder->canBeDeleted(), 409, __('Work has already been recorded on this order, so it cannot be deleted.'));
-
-        // Its paper goes back into stock.
+        // Everything recorded on it is turned back: paper to stock, khata lines out, money back to the cash it came from.
         DB::transaction(function () use ($workOrder): void {
-            // All the paper it took goes back, and a shortage it caused is no longer owed.
-            $issues = PaperIssue::query()->where('reference', $workOrder->number)->get();
-            PaperLoan::query()->whereIn('paper_issue_id', $issues->pluck('id'))->delete();
-            $workOrder->delete();
-            $issues->each->delete();
+            $workOrder->auditDeletion($workOrder->deleteImpacts());
+            $workOrder->deleteWithEverything();
         });
 
         return redirect()->route('work-orders.index')->with('status', __(':number deleted.', ['number' => $workOrder->number]));

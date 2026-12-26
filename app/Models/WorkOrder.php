@@ -14,6 +14,7 @@ use App\Support\PaperStock;
 use App\Support\PressMath;
 use Database\Factories\WorkOrderFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -331,17 +332,185 @@ class WorkOrder extends Model
     }
 
     /**
-     * Until printing is recorded (and nothing else is), an order entered by mistake can be deleted; its rims go back.
+     * The paper issued for this order: its own issue and, after a shortage, the cover taken from another party.
+     *
+     * @return Collection<int, PaperIssue>
      */
-    public function canBeDeleted(): bool
+    public function issues(): Collection
     {
-        return in_array($this->stage, [WorkOrderStage::Waiting, WorkOrderStage::Printing], true)
-            && ! $this->printed_copies
-            && $this->outsideReceipts()->doesntExist()
-            && $this->rimLoadings()->doesntExist()
-            && $this->wasteEntries()->doesntExist()
-            && $this->contractorJobs()->doesntExist()
-            && $this->dispatches()->doesntExist();
+        return PaperIssue::query()->where('reference', $this->number)
+            ->when($this->paper_issue_id, fn ($q) => $q->orWhereKey($this->paper_issue_id))
+            ->with(['paperType', 'party'])->get();
+    }
+
+    /**
+     * Younus ka khata lines of this order, also the rent and labour on its paper issue.
+     *
+     * @return Collection<int, RimLoading>
+     */
+    public function khataLines(): Collection
+    {
+        $issueIds = $this->issues()->pluck('id');
+
+        return RimLoading::query()->where('work_order_id', $this->id)
+            ->when($issueIds->isNotEmpty(), fn ($q) => $q->orWhereIn('paper_issue_id', $issueIds))
+            ->orderBy('loaded_on')->orderBy('id')->get();
+    }
+
+    /**
+     * Contractor advances and payments given against this order.
+     *
+     * @return HasMany<ContractorPayment, $this>
+     */
+    public function contractorPayments(): HasMany
+    {
+        return $this->hasMany(ContractorPayment::class);
+    }
+
+    /**
+     * What deleting this order turns back, one line each, for the confirm popup and the audit log.
+     *
+     * @return list<string>
+     */
+    public function deleteImpacts(): array
+    {
+        $back = fn (Model $record): ?string => ($expense = $record->cashOutExpense()->with('user')->first())
+            ? __('Rs :n comes back to :name\'s cash.', ['n' => number_format($expense->amount), 'name' => $expense->user?->name ?? __('the manager')])
+            : null;
+        $lines = [];
+
+        $issues = $this->issues();
+        foreach ($issues as $issue) {
+            if ($issue->used() > 0) {
+                $lines[] = __(':n rims of :paper go back into :party\'s stock.', ['n' => number_format($issue->used()), 'paper' => $issue->paperType?->code, 'party' => $issue->party?->name]);
+            }
+            if ($cash = $back($issue)) {
+                $lines[] = __('Rent and labour on the paper issue: :cash', ['cash' => $cash]);
+            }
+        }
+        PaperLoan::query()->whereIn('paper_issue_id', $issues->pluck('id'))->with('lender')->get()
+            ->each(function (PaperLoan $loan) use (&$lines): void {
+                $lines[] = __('The shortage of :n rims taken from :party is cancelled.', ['n' => number_format($loan->rims), 'party' => $loan->lender?->name]);
+            });
+
+        foreach ($this->outsideReceipts()->with('paperReceipt')->get() as $receipt) {
+            $lines[] = trim(__(':n printed copies received on :date are removed.', ['n' => number_format($receipt->printed_copies), 'date' => $receipt->received_on->format('j M Y')]).' '.$back($receipt));
+            if ($receipt->paperReceipt) {
+                $lines[] = __('The :n leftover rims (slip :no) leave stock again.', ['n' => InventoryItem::qty($receipt->paperReceipt->quantity), 'no' => $receipt->paperReceipt->slip_no]);
+            }
+        }
+
+        foreach ($this->khataLines() as $line) {
+            $lines[] = trim(__('Younus ka khata: :work, :rims :unit, Rs :n is taken out of the khata.', ['work' => $line->workLabel(), 'rims' => InventoryItem::qty($line->rims), 'unit' => $line->unit, 'n' => number_format($line->amount)]).' '.$back($line));
+        }
+
+        foreach ($this->contractorJobs()->with('contractor')->get() as $job) {
+            $lines[] = __(':work job of :name (Rs :n) is taken out of their hisab.', ['work' => $job->kind->label(), 'name' => $job->contractor?->name, 'n' => number_format($job->amount)]);
+        }
+        foreach ($this->contractorPayments()->with('contractor')->get() as $payment) {
+            $lines[] = trim(__(':kind of Rs :n to :name is removed.', ['kind' => $payment->kind->label(), 'n' => number_format($payment->amount), 'name' => $payment->contractor?->name]).' '.$back($payment));
+        }
+
+        foreach ($this->dispatches()->get() as $dispatch) {
+            $lines[] = trim(__('Load :no (:n copies) is taken off the dispatch list.', ['no' => $dispatch->number, 'n' => number_format($dispatch->copies)]).' '.$back($dispatch));
+        }
+
+        foreach ($this->wasteEntries()->get() as $waste) {
+            $lines[] = __('Waste entry of :n :unit is removed.', ['n' => InventoryItem::qty($waste->quantity), 'unit' => $waste->unit]);
+        }
+
+        foreach ($this->plateJobs()->with('processor')->get() as $plate) {
+            $lines[] = __('Plate bill of :name (Rs :n) stays; it is no longer linked to this order.', ['name' => $plate->processor?->name, 'n' => number_format($plate->amount)]);
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Deletes the order with everything recorded on it: the paper goes back into stock, Younus ka khata lines and
+     * contractor work come out, and money paid for them goes back to the cash it came from. Each removed record is
+     * written to the deletion log as removed with this order.
+     */
+    public function deleteWithEverything(): void
+    {
+        $note = request('delete_note');
+        $issues = $this->issues();
+
+        // The records removed with it say so in the deletion log.
+        request()->merge(['delete_note' => mb_substr(trim(($note ? $note.' — ' : '').__('Deleted with work order :no', ['no' => $this->number])), 0, 255)]);
+
+        $this->outsideReceipts()->get()->each->delete();
+        $this->khataLines()->each->delete();
+        $this->contractorJobs()->get()->each->delete();
+        $this->contractorPayments()->get()->each->delete();
+        // Loads go without moving the order's stage: the order itself goes next.
+        $this->dispatches()->get()->each(fn (Dispatch $dispatch) => $dispatch->setRelation('workOrder', null)->delete());
+        $this->wasteEntries()->get()->each->delete();
+        PaperLoan::query()->whereIn('paper_issue_id', $issues->pluck('id'))->get()->each->delete();
+        $issues->each->delete();
+
+        request()->merge(['delete_note' => $note]);
+        $this->delete();
+    }
+
+    /**
+     * The order's details in words, as kept in the audit log.
+     *
+     * @return array<string, string|null>
+     */
+    public function auditValues(): array
+    {
+        return [
+            'number' => $this->number,
+            'ordered_on' => $this->ordered_on?->toDateString(),
+            'book' => $this->bookName(),
+            'copies' => number_format($this->copies),
+            'forms' => InventoryItem::qty($this->forms, 3),
+            'wastage_percent' => InventoryItem::qty($this->wastage_percent).'%',
+            'rims_needed' => number_format($this->rims_needed),
+            'paper' => $this->paperType?->code,
+            'party' => $this->party?->name,
+            'mode' => $this->mode?->label(),
+            'printed_at' => $this->printedAt(),
+            'printing_rate' => $this->printing_rate !== null ? 'Rs '.InventoryItem::qty($this->printing_rate) : null,
+            'buyer' => $this->buyer?->name,
+            'due_on' => $this->due_on?->toDateString(),
+            'stage' => $this->stage?->label(),
+            'note' => $this->note,
+        ];
+    }
+
+    /**
+     * Writes the fields that changed since $before (from auditValues()) to the audit log.
+     *
+     * @param  array<string, string|null>  $before
+     */
+    public function auditChange(array $before): void
+    {
+        $after = $this->auditValues();
+        $changes = [];
+        foreach ($after as $field => $value) {
+            if (($before[$field] ?? null) !== $value) {
+                $changes[$field] = [$before[$field] ?? null, $value];
+            }
+        }
+        if ($changes !== []) {
+            AuditLog::write($this, 'updated', $changes, null, $this->ordered_on?->toDateString());
+        }
+    }
+
+    /**
+     * Writes the deleted order, and what its deletion turned back, to the audit log.
+     *
+     * @param  list<string>  $reversed
+     */
+    public function auditDeletion(array $reversed): void
+    {
+        $changes = collect($this->auditValues())->filter(fn ($v) => $v !== null && $v !== '')->map(fn ($v) => [$v, null])->all();
+        if ($reversed !== []) {
+            $changes['turned_back'] = [implode("\n", $reversed), null];
+        }
+        AuditLog::write($this, 'deleted', $changes, null, $this->ordered_on?->toDateString());
     }
 
     /**
